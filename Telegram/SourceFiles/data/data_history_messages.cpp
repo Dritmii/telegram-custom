@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_history_messages.h"
 
 #include "apiwrap.h"
+#include "ayu/data/messages_storage.h"
 #include "data/data_changes.h"
 #include "data/data_chat.h"
 #include "data/data_forum_topic.h"
@@ -238,7 +239,7 @@ void AppendHistoryClientSideMessages(
 					break;
 				}
 			}
-			if (item->isSponsored()
+			if ((item->isSponsored() || item->isDeleted())
 				&& (to == dates.size())
 				&& (slice->skippedAfter != 0)) {
 				continue;
@@ -752,6 +753,8 @@ rpl::producer<MessagesSlice> HistoryMessagesViewer(
 		};
 		viewer->around = around.target;
 		viewer->queryAroundId = around.query;
+
+		AyuMessages::restoreDeletedMessages(history);
 
 		if (held) {
 			const auto messages = &history->messages();

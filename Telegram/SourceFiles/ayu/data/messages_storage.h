@@ -32,4 +32,7 @@ void removeDeletedMessage(not_null<HistoryItem*> item);
 void removeDeletedMessage(not_null<PeerData*> peer, ID messageId);
 void clearDeletedMessages(not_null<PeerData*> peer, ID topicId);
 
+// Shows messages from the database right in the chat, at their own dates.
+void restoreDeletedMessages(not_null<History*> history);
+
 } // namespace AyuMessages

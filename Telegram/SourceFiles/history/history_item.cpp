@@ -4860,7 +4860,7 @@ bool HistoryItem::unread(not_null<Data::Thread*> thread) const {
 		return true;
 	}
 
-	return out() || (_flags & MessageFlag::ClientSideUnread);
+	return !_deleted && (out() || (_flags & MessageFlag::ClientSideUnread));
 }
 
 MsgId HistoryItem::replyToId() const {

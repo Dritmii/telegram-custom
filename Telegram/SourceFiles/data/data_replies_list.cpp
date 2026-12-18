@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "data/data_replies_list.h"
 
 #include "apiwrap.h"
+#include "ayu/data/messages_storage.h"
 #include "core/application.h"
 #include "data/data_changes.h"
 #include "data/data_channel.h"
@@ -210,6 +211,8 @@ rpl::producer<MessagesSlice> RepliesList::source(
 		viewer->limitBefore = limitBefore;
 		viewer->limitAfter = limitAfter;
 
+		AyuMessages::restoreDeletedMessages(_history);
+
 		_history->session().changes().historyUpdates(
 			_history,
 			HistoryUpdate::Flag::ClientSideMessages
@@ -284,6 +287,11 @@ void RepliesList::appendClientSideMessages(MessagesSlice &slice) {
 					|| checkId < item->id) {
 					break;
 				}
+			}
+			if (item->isDeleted()
+				&& (to == dates.size())
+				&& (slice.skippedAfter != 0)) {
+				continue;
 			}
 			dates.insert(dates.begin() + to, date);
 			slice.ids.insert(slice.ids.begin() + to, item->fullId());

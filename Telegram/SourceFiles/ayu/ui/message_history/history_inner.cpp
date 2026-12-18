@@ -2023,6 +2023,17 @@ void InnerWidget::deleteItemsConfirmed(const MessageIdsList &ids) {
 			if (shown && shown->isDeleted()) {
 				shown->destroy();
 			}
+			const auto &restored = _history->restoredDeleted();
+			for (const auto &[localId, realId] : restored.realIdByLocal) {
+				if (realId == MsgId(i->second)) {
+					if (const auto local = session().data().message(
+							_peer->id,
+							localId)) {
+						local->destroy();
+					}
+					break;
+				}
+			}
 		}
 		removed.emplace(item);
 	}

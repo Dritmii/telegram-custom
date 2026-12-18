@@ -8,6 +8,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #pragma once
 
 #include "base/flags.h"
+#include "base/flat_map.h"
 #include "base/flat_set.h"
 #include "base/variant.h"
 #include "data/data_drafts.h"
@@ -210,6 +211,16 @@ public:
 	[[nodiscard]] auto clientSideMessages()
 		-> const base::flat_set<not_null<HistoryItem*>> &;
 	[[nodiscard]] HistoryItem *latestSendingMessage() const;
+
+	// Deleted messages restored from the local database as client side ones.
+	struct RestoredDeleted {
+		base::flat_map<MsgId, MsgId> realIdByLocal;
+		base::flat_set<MsgId> realIds;
+		crl::time requestedAt = 0;
+	};
+	[[nodiscard]] RestoredDeleted &restoredDeleted() {
+		return _restoredDeleted;
+	}
 
 	[[nodiscard]] bool readInboxTillNeedsRequest(MsgId tillId);
 	void applyInboxReadUpdate(
@@ -704,6 +715,7 @@ private:
 	std::optional<HistoryItem*> _lastMessage;
 	std::optional<HistoryItem*> _lastServerMessage;
 	base::flat_set<not_null<HistoryItem*>> _clientSideMessages;
+	RestoredDeleted _restoredDeleted;
 	std::unordered_set<std::unique_ptr<HistoryItem>> _items;
 
 	std::unique_ptr<Data::HistoryMessages> _messages;

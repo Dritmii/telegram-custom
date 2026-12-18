@@ -2379,7 +2379,15 @@ MsgId History::outboxReadTillId() const {
 }
 
 HistoryItem *History::lastAvailableMessage() const {
-	return isEmpty() ? nullptr : blocks.back()->messages.back()->data().get();
+	for (const auto &block : ranges::views::reverse(blocks)) {
+		for (const auto &view : ranges::views::reverse(block->messages)) {
+			const auto item = view->data();
+			if (!item->isLocal() || !item->isDeleted()) {
+				return item;
+			}
+		}
+	}
+	return nullptr;
 }
 
 int History::unreadCount() const {
@@ -4286,6 +4294,9 @@ void History::insertMessageToBlocks(not_null<HistoryItem*> item) {
 	Expects(item->mainView() == nullptr);
 
 	if (isEmpty()) {
+		if (item->isDeleted()) {
+			return; // It must not become the last message of the chat.
+		}
 		addNewToBack(item, false);
 		return;
 	}
@@ -4298,7 +4309,8 @@ void History::insertMessageToBlocks(not_null<HistoryItem*> item) {
 				++itemIndex;
 				addNewInTheMiddle(item, blockIndex, itemIndex);
 				const auto lastDate = chatListTimeId();
-				if (!lastDate || itemDate >= lastDate) {
+				if (!item->isDeleted()
+					&& (!lastDate || itemDate >= lastDate)) {
 					setLastMessage(item);
 					owner().notifyHistoryChangeDelayed(this);
 				}
