@@ -55,8 +55,9 @@ jobs:
       # path, so check out in the workspace (D:) and copy to C: (more free space).
       - name: Move sources to TBuild.
         run: |
-          robocopy src %TBUILD%\%REPO_NAME% /E /NFL /NDL /NJH /NJS /NP /MT:8 & if %ERRORLEVEL% LSS 8 exit 0
+          robocopy src %TBUILD%\%REPO_NAME% /E /NFL /NDL /NJH /NJS /NP /MT:8
           rmdir /s /q src
+          exit 0
 
       - name: First set up.
         shell: bash
