@@ -182,6 +182,8 @@ set(ayugram_files
         ayu/ui/settings/ayu_builder.h
         ayu/ui/settings/settings_appearance.cpp
         ayu/ui/settings/settings_appearance.h
+        ayu/ui/settings/settings_look.cpp
+        ayu/ui/settings/settings_look.h
         ayu/ui/settings/settings_ayu_utils.cpp
         ayu/ui/settings/settings_ayu_utils.h
         ayu/ui/settings/settings_chats.cpp
