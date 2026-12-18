@@ -21,6 +21,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "ui/image/image_prepare.h"
 
 // AyuGram includes
+#include "ayu/data/seen_activity.h"
 #include "ayu/ayu_settings.h"
 
 
@@ -494,6 +495,19 @@ crl::time OnlineChangeTimeout(not_null<UserData*> user, TimeId now) {
 	return OnlineChangeTimeout(user->lastseen(), now);
 }
 
+[[nodiscard]] static QString WithActivity(
+		not_null<UserData*> user,
+		const QString &status,
+		TimeId now) {
+	if (user->isSelf()
+		|| user->lastseen().isOnline(now)
+		|| user->lastseen().onlineTill()) {
+		return status; // The exact time is known.
+	}
+	const auto activity = AyuActivity::Text(peerToUser(user->id).bare, now);
+	return activity.isEmpty() ? status : QString(status + u", "_q + activity);
+}
+
 QString OnlineText(Data::LastseenStatus status, TimeId now) {
 	if (const auto common = OnlineTextCommon(status, now)) {
 		return *common;
@@ -528,14 +542,14 @@ QString OnlineText(not_null<UserData*> user, TimeId now) {
 	if (const auto special = OnlineTextSpecial(user)) {
 		return *special;
 	}
-	return OnlineText(user->lastseen(), now);
+	return WithActivity(user, OnlineText(user->lastseen(), now), now);
 }
 
 QString OnlineTextFull(not_null<UserData*> user, TimeId now) {
 	if (const auto special = OnlineTextSpecial(user)) {
 		return *special;
 	} else if (const auto common = OnlineTextCommon(user->lastseen(), now)) {
-		return *common;
+		return WithActivity(user, *common, now);
 	}
 	const auto &settings = AyuSettings::getInstance();
 	const auto till = user->lastseen().onlineTill();
