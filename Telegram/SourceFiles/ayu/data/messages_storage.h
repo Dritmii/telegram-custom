@@ -10,6 +10,10 @@
 
 class History;
 
+namespace Main {
+class Session;
+} // namespace Main
+
 namespace AyuMessages {
 
 void addEditedMessage(not_null<HistoryItem*> item);
@@ -33,6 +37,11 @@ void addDeletedMessage(not_null<HistoryItem*> item);
 void removeDeletedMessage(not_null<HistoryItem*> item);
 void removeDeletedMessage(not_null<PeerData*> peer, ID messageId);
 void clearDeletedMessages(not_null<PeerData*> peer, ID topicId);
+
+// With a mark like "[photo]" instead of the media that can't be shown.
+[[nodiscard]] TextWithEntities deletedMessageText(
+	not_null<Main::Session*> session,
+	const AyuMessageBase &message);
 
 // Shows messages from the database right in the chat, at their own dates.
 void restoreDeletedMessages(not_null<History*> history);

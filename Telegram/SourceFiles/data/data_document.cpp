@@ -1271,6 +1271,11 @@ void DocumentData::save(
 			}
 		}
 		return;
+	} else if (!hasRemoteLocation()
+		&& !hasWebLocation()
+		&& _url.isEmpty()) {
+		// AyuGram: media of a deleted message exists only as a local file.
+		return;
 	}
 
 	if (_loader) {

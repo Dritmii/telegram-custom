@@ -14,7 +14,10 @@
 #include "base/unixtime.h"
 #include "data/data_channel.h"
 #include "data/data_chat.h"
+#include "data/data_document.h"
 #include "data/data_forum_topic.h"
+#include "data/data_media_types.h"
+#include "data/data_photo.h"
 #include "data/data_session.h"
 #include "data/data_user.h"
 #include "history/history.h"
@@ -22,13 +25,66 @@
 #include "history/history_item_components.h"
 #include "lang/lang_keys.h"
 #include "main/main_session.h"
+#include "settings.h"
+#include "ui/image/image_location_factory.h"
+#include "ui/image/image_prepare.h"
 #include "ui/text/text_utilities.h"
+
+#include <QtCore/QBuffer>
+#include <QtCore/QCryptographicHash>
+#include <QtCore/QFile>
+#include <QtCore/QFileInfo>
+#include <QtCore/QJsonDocument>
+#include <QtCore/QJsonObject>
+#include <QtGui/QImageReader>
 
 namespace AyuMessages {
 namespace {
 
 constexpr auto kRestoreDeletedLimit = 1000;
 constexpr auto kRestoreDeletedInterval = 30 * crl::time(1000);
+
+// Photos are kept as compressed bytes, the rest is shown as files from disk.
+constexpr auto kRestorePhotosBytesLimit = int64(64 * 1024 * 1024);
+constexpr auto kRestorePhotoFileLimit = int64(20 * 1024 * 1024);
+constexpr auto kRestorePhotoKeepLimit = int64(1024 * 1024);
+constexpr auto kRestorePhotoSide = 1280;
+constexpr auto kRestoreThumbSide = 320;
+constexpr auto kRestoreBlankThumbSide = 40;
+constexpr auto kRestoreMaxSide = 10000;
+constexpr auto kRestoreMaxWaveform = 1024;
+
+// Values of AyuMessageBase::documentType, filled by the archive server.
+enum class SavedType {
+	None = 0,
+	Photo = 1,
+	Video = 2,
+	Round = 3,
+	Voice = 4,
+	Audio = 5,
+	Sticker = 6,
+	File = 7,
+	Gif = 8,
+};
+
+struct SavedMedia {
+	ImageWithLocation photo;
+	ImageWithLocation thumbnail;
+	Core::FileLocation file;
+	QVector<MTPDocumentAttribute> attributes;
+	QString mime;
+	QString performer;
+	uint64 id = 0;
+
+	[[nodiscard]] bool valid() const {
+		return photo.location.valid() || !file.isEmpty();
+	}
+};
+
+struct SavedMessage {
+	AyuMessageBase message;
+	SavedMedia media;
+};
 
 template <typename DerivedMessage>
 [[nodiscard]] std::vector<AyuMessageBase> ConvertToBase(
@@ -43,6 +99,16 @@ template <typename DerivedMessage>
 
 [[nodiscard]] ID SessionUserId(not_null<Main::Session*> session) {
 	return ID(session->userId().bare & PeerId::kChatTypeMask);
+}
+
+[[nodiscard]] TextWithEntities MessageText(
+		not_null<Main::Session*> session,
+		const AyuMessageBase &message) {
+	auto result = tr::marked(QString::fromStdString(message.text));
+	result.entities = Api::EntitiesFromMTP(
+		session,
+		AyuMapper::deserializeTextWithEntities(message.textEntities).v);
+	return result;
 }
 
 void Map(not_null<HistoryItem*> item, AyuMessageBase &message) {
@@ -100,21 +166,315 @@ void Map(not_null<HistoryItem*> item, AyuMessageBase &message) {
 	// message.mimeType
 }
 
-void RestoreDeletedMessage(
+[[nodiscard]] bool HasSavedMedia(const AyuMessageBase &message) {
+	return (message.documentType > int(SavedType::None))
+		&& (message.documentType <= int(SavedType::Gif))
+		&& (message.mediaPath.size() > 1);
+}
+
+// The path comes from the database, never leave tdata/saved_media by it.
+[[nodiscard]] QString SavedMediaPath(const std::string &relative) {
+	const auto path = QString::fromStdString(relative);
+	if (!path.startsWith(u"saved_media/"_q)
+		|| path.contains(u".."_q)
+		|| path.contains(QChar(u'\\'))
+		|| path.contains(QChar(u':'))) {
+		return QString();
+	}
+	const auto result = cWorkingDir() + u"tdata/"_q + path;
+	const auto info = QFileInfo(result);
+	return (info.isFile() && !info.isSymLink()) ? result : QString();
+}
+
+// The same on each launch, so that generated previews are reused in cache.
+// Server ids never have the highest bit set.
+[[nodiscard]] uint64 SavedMediaId(const std::string &relative) {
+	const auto hash = QCryptographicHash::hash(
+		QByteArray::fromStdString(relative),
+		QCryptographicHash::Md5);
+	auto result = uint64();
+	memcpy(&result, hash.constData(), sizeof(result));
+	return result | (1ULL << 63);
+}
+
+[[nodiscard]] ImageWithLocation ReadSavedPhoto(const QString &path) {
+	auto file = QFile(path);
+	if (file.size() > kRestorePhotoFileLimit
+		|| !file.open(QIODevice::ReadOnly)) {
+		return {};
+	}
+	auto bytes = file.readAll();
+	const auto size = [&] {
+		auto buffer = QBuffer(&bytes);
+		auto reader = QImageReader(&buffer);
+		return (reader.canRead() && !Images::IsSvgFormat(reader.format()))
+			? reader.size()
+			: QSize();
+	}();
+	if (size.isEmpty()) {
+		return {};
+	} else if (bytes.size() > kRestorePhotoKeepLimit
+		|| std::max(size.width(), size.height()) > PhotoData::SideLimit()) {
+		auto result = Images::FromImageInMemory(Images::Read({
+			.content = bytes,
+			.maxSize = QSize(kRestorePhotoSide, kRestorePhotoSide),
+			.forceOpaque = true,
+		}).image, "JPG");
+		result.preloaded = QImage();
+		return result;
+	}
+	return ImageWithLocation{
+		.location = ImageLocation(
+			DownloadLocation{ InMemoryLocation{ bytes } },
+			size.width(),
+			size.height()),
+		.bytes = bytes,
+		.bytesCount = int(bytes.size()),
+	};
+}
+
+[[nodiscard]] ImageWithLocation ReadSavedThumbnail(
+		const std::string &relative,
+		QSize fallback) {
+	const auto path = SavedMediaPath(relative);
+	auto image = path.isEmpty()
+		? QImage()
+		: Images::Read({
+			.path = path,
+			.maxSize = QSize(kRestoreThumbSide, kRestoreThumbSide),
+			.forceOpaque = true,
+		}).image;
+	if (image.isNull() && !fallback.isEmpty()) {
+		// Videos take the aspect ratio from the thumbnail.
+		image = QImage(
+			fallback.scaled(
+				kRestoreBlankThumbSide,
+				kRestoreBlankThumbSide,
+				Qt::KeepAspectRatio).expandedTo(QSize(1, 1)),
+			QImage::Format_RGB32);
+		image.fill(Qt::black);
+	}
+	auto result = Images::FromImageInMemory(image, "JPG");
+	result.preloaded = QImage();
+	return result;
+}
+
+// Reads files, must be called not from the main thread.
+[[nodiscard]] SavedMedia ReadSavedMedia(
+		const AyuMessageBase &message,
+		int64 &photosBytesLeft) {
+	if (!HasSavedMedia(message)) {
+		return {};
+	}
+	const auto path = SavedMediaPath(message.mediaPath);
+	if (path.isEmpty()) {
+		return {};
+	}
+	auto result = SavedMedia();
+	result.id = SavedMediaId(message.mediaPath);
+
+	const auto type = SavedType(message.documentType);
+	if (type == SavedType::Photo && photosBytesLeft > 0) {
+		result.photo = ReadSavedPhoto(path);
+		photosBytesLeft -= result.photo.bytesCount;
+		return result;
+	}
+
+	// Photos above the limit are shown as image files.
+	result.file = Core::FileLocation(path);
+	if (result.file.isEmpty() || !result.file.size) {
+		return {};
+	}
+	result.mime = QString::fromStdString(message.mimeType);
+
+	const auto &serialized = message.documentAttributesSerialized;
+	const auto json = QJsonDocument::fromJson(
+		QByteArray(serialized.data(), int(serialized.size()))).object();
+	const auto side = [&](const QString &key) {
+		return std::clamp(json.value(key).toInt(), 0, kRestoreMaxSide);
+	};
+	const auto string = [&](const QString &key) {
+		return json.value(key).toString();
+	};
+	const auto duration = std::clamp(
+		json.value(u"duration"_q).toDouble(),
+		0.,
+		7. * 86400.);
+	auto size = QSize(side(u"w"_q), side(u"h"_q));
+	const auto isVideo = (type == SavedType::Video)
+		|| (type == SavedType::Gif)
+		|| (type == SavedType::Round);
+	if (isVideo && size.isEmpty()) {
+		size = QSize(kRestoreThumbSide, kRestoreThumbSide);
+	}
+	result.thumbnail = ReadSavedThumbnail(
+		message.hqThumbPath,
+		isVideo ? size : QSize());
+
+	auto &attributes = result.attributes;
+	auto name = string(u"name"_q);
+	if (isVideo) {
+		using Flag = MTPDdocumentAttributeVideo::Flag;
+		attributes.push_back(MTP_documentAttributeVideo(
+			MTP_flags(Flag::f_supports_streaming
+				| ((type == SavedType::Round)
+					? Flag::f_round_message
+					: Flag())
+				| ((type == SavedType::Gif) ? Flag::f_nosound : Flag())),
+			MTP_double(duration),
+			MTP_int(size.width()),
+			MTP_int(size.height()),
+			MTPint(), // preload_prefix_size
+			MTPdouble(), // video_start_ts
+			MTPstring())); // video_codec
+		if (type == SavedType::Gif) {
+			attributes.push_back(MTP_documentAttributeAnimated());
+		} else if (type == SavedType::Round) {
+			name = QString();
+		}
+	} else if (type == SavedType::Voice) {
+		using Flag = MTPDdocumentAttributeAudio::Flag;
+		const auto waveform = QByteArray::fromHex(
+			string(u"waveform"_q).toLatin1()).left(kRestoreMaxWaveform);
+		attributes.push_back(MTP_documentAttributeAudio(
+			MTP_flags(Flag::f_voice
+				| (waveform.isEmpty() ? Flag() : Flag::f_waveform)),
+			MTP_int(int(duration)),
+			MTPstring(),
+			MTPstring(),
+			MTP_bytes(waveform)));
+		name = QString();
+	} else if (type == SavedType::Audio) {
+		// The performer is set later, together with the title it would
+		// start a request of the album cover to the server.
+		using Flag = MTPDdocumentAttributeAudio::Flag;
+		attributes.push_back(MTP_documentAttributeAudio(
+			MTP_flags(Flag::f_title),
+			MTP_int(int(duration)),
+			MTP_string(string(u"title"_q)),
+			MTPstring(),
+			MTPbytes()));
+		result.performer = string(u"performer"_q);
+	} else {
+		if (!size.isEmpty()) {
+			attributes.push_back(MTP_documentAttributeImageSize(
+				MTP_int(size.width()),
+				MTP_int(size.height())));
+		}
+		if (type == SavedType::Sticker) {
+			attributes.push_back(MTP_documentAttributeSticker(
+				MTP_flags(0),
+				MTP_string(string(u"alt"_q)),
+				MTP_inputStickerSetEmpty(),
+				MTPMaskCoords()));
+			name = QString();
+		} else if (name.isEmpty()) {
+			name = QFileInfo(path).fileName();
+		}
+	}
+	if (!name.isEmpty()) {
+		attributes.push_back(MTP_documentAttributeFilename(MTP_string(name)));
+	}
+	return result;
+}
+
+[[nodiscard]] not_null<PhotoData*> CreateSavedPhoto(
+		not_null<Data::Session*> owner,
+		const SavedMedia &media,
+		TimeId date) {
+	return owner->photo(
+		media.id,
+		uint64(0),
+		QByteArray(),
+		date,
+		0,
+		false,
+		QByteArray(),
+		ImageWithLocation{},
+		ImageWithLocation{},
+		media.photo,
+		ImageWithLocation{},
+		ImageWithLocation{},
+		crl::time(0));
+}
+
+[[nodiscard]] not_null<DocumentData*> CreateSavedDocument(
+		not_null<Data::Session*> owner,
+		const SavedMedia &media,
+		TimeId date) {
+	const auto result = owner->document(
+		media.id,
+		uint64(0),
+		QByteArray(),
+		date,
+		media.attributes,
+		media.mime,
+		InlineImageLocation(),
+		media.thumbnail,
+		ImageWithLocation(), // videoThumbnail
+		false, // isPremiumSticker
+		0,
+		media.file.size);
+	result->setLocation(media.file);
+	if (const auto song = result->song()) {
+		song->performer = media.performer;
+	}
+	return result;
+}
+
+[[nodiscard]] HistoryItem *FindRestored(
+		not_null<History*> history,
+		MsgId realId) {
+	for (const auto &[localId, id] : history->restoredDeleted().realIdByLocal) {
+		if (id == realId) {
+			const auto peerId = history->peer->id;
+			if (const auto item = history->owner().message(peerId, localId)) {
+				return item;
+			}
+		}
+	}
+	return nullptr;
+}
+
+[[nodiscard]] bool ShouldRestore(
 		not_null<History*> history,
 		const AyuMessageBase &message) {
+	const auto peer = history->peer;
+	const auto realId = MsgId(message.messageId);
+	if (history->owner().message(peer, realId)) {
+		return false;
+	} else if (history->restoredDeleted().realIds.contains(realId)) {
+		// The file could arrive after the text was already shown.
+		const auto item = HasSavedMedia(message)
+			? FindRestored(history, realId)
+			: nullptr;
+		return item && !item->media();
+	}
+	// Unknown topic, it would appear in General by mistake.
+	return !peer->isForum()
+		|| (message.topicId && peer->forumTopicFor(MsgId(message.topicId)));
+}
+
+void RestoreDeletedMessage(
+		not_null<History*> history,
+		const SavedMessage &saved) {
+	const auto &message = saved.message;
+	const auto &media = saved.media;
+	if (!ShouldRestore(history, message)) {
+		return;
+	}
 	const auto owner = &history->owner();
 	const auto peer = history->peer;
 	const auto realId = MsgId(message.messageId);
 	auto &restored = history->restoredDeleted();
-	if (message.text.empty()
-		|| restored.realIds.contains(realId)
-		|| owner->message(peer, realId)) {
-		return;
-	} else if (peer->isForum()
-		&& (!message.topicId
-			|| !peer->forumTopicFor(MsgId(message.topicId)))) {
-		return; // Unknown topic, it would appear in General by mistake.
+	if (restored.realIds.contains(realId)) {
+		if (!media.valid()) {
+			return;
+		} else if (const auto was = FindRestored(history, realId)) {
+			const auto wasId = was->id;
+			was->destroy();
+			restored.realIdByLocal.remove(wasId);
+		}
 	}
 
 	const auto out = (message.flags & int(MTPDmessage::Flag::f_out)) != 0;
@@ -153,22 +513,36 @@ void RestoreDeletedMessage(
 		replyTo.topicRootId = MsgId(message.topicId);
 	}
 
-	auto text = tr::marked(QString::fromStdString(message.text));
-	text.entities = Api::EntitiesFromMTP(
-		&history->session(),
-		AyuMapper::deserializeTextWithEntities(message.textEntities).v);
-
+	const auto text = media.valid()
+		? MessageText(&history->session(), message)
+		: deletedMessageText(&history->session(), message);
 	const auto localId = owner->nextLocalMessageId();
 	restored.realIds.emplace(realId);
 	restored.realIdByLocal.emplace(localId, realId);
-	const auto item = history->makeMessage({
+	auto fields = HistoryItemCommonFields{
 		.id = localId,
 		.flags = flags,
 		.from = from ? from->id : peer->id,
 		.replyTo = std::move(replyTo),
 		.date = TimeId(message.date),
 		.postAuthor = postAuthor,
-	}, std::move(text), MTP_messageMediaEmpty());
+		.groupedId = media.valid() ? uint64(message.groupedId) : 0,
+	};
+	const auto date = std::max(TimeId(message.date), TimeId(1));
+	const auto item = media.photo.location.valid()
+		? history->makeMessage(
+			std::move(fields),
+			CreateSavedPhoto(owner, media, date),
+			text)
+		: media.valid()
+		? history->makeMessage(
+			std::move(fields),
+			CreateSavedDocument(owner, media, date),
+			text)
+		: history->makeMessage(
+			std::move(fields),
+			text,
+			MTP_messageMediaEmpty());
 	item->setDeleted();
 	item->markDeletedAnimated();
 }
@@ -194,6 +568,15 @@ void restoreDeletedMessages(not_null<History*> history) {
 	const auto peerId = history->peer->id;
 	const auto userId = SessionUserId(session);
 	const auto dialogId = getDialogIdFromPeer(history->peer);
+	const auto resolve = [=]() -> History* {
+		const auto strong = weak.get();
+		const auto loaded = strong
+			? strong->data().historyLoaded(peerId)
+			: nullptr;
+		return (loaded && loaded->restoredDeleted().requestedAt == now)
+			? loaded
+			: nullptr; // Something was removed while we were reading.
+	};
 	crl::async([=] {
 		auto messages = ConvertToBase(AyuDatabase::getDeletedMessages(
 			userId,
@@ -206,20 +589,67 @@ void restoreDeletedMessages(not_null<History*> history) {
 		if (messages.empty()) {
 			return;
 		}
-		crl::on_main([=, messages = std::move(messages)] {
-			const auto strong = weak.get();
-			const auto loaded = strong
-				? strong->data().historyLoaded(peerId)
-				: nullptr;
-			if (!loaded || loaded->restoredDeleted().requestedAt != now) {
-				return; // Something was removed while we were reading.
+		crl::on_main([=, messages = std::move(messages)]() mutable {
+			const auto history = resolve();
+			if (!history) {
+				return;
 			}
-			// Oldest first, so that local ids grow together with dates.
-			for (const auto &message : ranges::views::reverse(messages)) {
-				RestoreDeletedMessage(loaded, message);
+			messages.erase(
+				ranges::remove_if(messages, [&](const AyuMessageBase &message) {
+					return !ShouldRestore(history, message);
+				}),
+				end(messages));
+			if (messages.empty()) {
+				return;
 			}
+			crl::async([=, messages = std::move(messages)]() mutable {
+				auto photosBytesLeft = kRestorePhotosBytesLimit;
+				auto list = std::vector<SavedMessage>();
+				list.reserve(messages.size());
+				for (auto &message : messages) {
+					auto media = ReadSavedMedia(message, photosBytesLeft);
+					list.push_back({ std::move(message), std::move(media) });
+				}
+				crl::on_main([=, list = std::move(list)] {
+					const auto history = resolve();
+					if (!history) {
+						return;
+					}
+					// Oldest first, so that local ids grow with dates.
+					for (const auto &saved : ranges::views::reverse(list)) {
+						RestoreDeletedMessage(history, saved);
+					}
+				});
+			});
 		});
 	});
+}
+
+TextWithEntities deletedMessageText(
+		not_null<Main::Session*> session,
+		const AyuMessageBase &message) {
+	auto text = MessageText(session, message);
+	if (!text.empty() && !HasSavedMedia(message)) {
+		return text;
+	}
+	const auto label = [&] {
+		switch (SavedType(message.documentType)) {
+		case SavedType::Photo: return "[фото]";
+		case SavedType::Video: return "[видео]";
+		case SavedType::Round: return "[кружок]";
+		case SavedType::Voice: return "[голосовое]";
+		case SavedType::Audio: return "[аудио]";
+		case SavedType::Sticker: return "[стикер]";
+		case SavedType::File: return "[файл]";
+		case SavedType::Gif: return "[гифка]";
+		default: return "[медиа]";
+		}
+	}();
+	auto result = tr::marked(QString::fromUtf8(label));
+	if (!text.empty()) {
+		result.append(' ').append(std::move(text));
+	}
+	return result;
 }
 
 void addEditedMessage(not_null<HistoryItem*> item) {
@@ -267,10 +697,25 @@ void addDeletedMessage(not_null<HistoryItem*> item) {
 	auto message = DeletedMessage();
 	Map(item, message);
 
-	if (message.text.empty()) {
+	const auto media = item->isService() ? nullptr : item->media();
+	if (message.text.empty()
+		&& (!media || (!media->photo() && !media->document()))) {
 		return;
 	}
 
+	// The archive server could be the first to write this message.
+	const auto exists = !AyuDatabase::getDeletedMessages(
+		message.userId,
+		message.dialogId,
+		0,
+		message.messageId - 1,
+		message.messageId + 1,
+		1).empty();
+	if (exists) {
+		return;
+	}
+
+	// The server also adds the file here, see ReadSavedMedia.
 	AyuDatabase::addDeletedMessage(message);
 }
 
