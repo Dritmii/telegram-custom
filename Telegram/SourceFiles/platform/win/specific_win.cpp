@@ -243,7 +243,7 @@ QString psAppDataPath() {
 #ifdef OS_WIN_STORE
 		return appData.absolutePath() + u"/Telegram Desktop UWP/"_q;
 #else // OS_WIN_STORE
-		return appData.absolutePath() + '/' + AppName.utf16() + '/';
+		return appData.absolutePath() + u"/AyuGram Desktop/"_q; // Not AppName, official app data is there.
 #endif // OS_WIN_STORE
 	}
 	return QString();

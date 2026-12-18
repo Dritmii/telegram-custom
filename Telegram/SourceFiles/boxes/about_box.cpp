@@ -60,7 +60,7 @@ rpl::producer<TextWithEntities> Text() {
 void AboutBox(
 		not_null<Ui::GenericBox*> box,
 		Window::SessionController *controller) {
-	box->setTitle(rpl::single(u"AyuGram Desktop"_q));
+	box->setTitle(rpl::single(u"Telegram Desktop"_q));
 
 	auto layout = box->verticalLayout();
 

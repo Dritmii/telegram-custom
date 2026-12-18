@@ -146,7 +146,8 @@ void RestoreDeletedMessage(
 		flags |= MessageFlag::HasPostAuthor;
 	}
 	auto replyTo = FullReplyTo();
-	if (message.topicId) {
+	if (message.topicId
+		&& message.topicId != Data::ForumTopic::kGeneralId) {
 		flags |= MessageFlag::HasReplyInfo;
 		replyTo.messageId = FullMsgId(peer->id, MsgId(message.topicId));
 		replyTo.topicRootId = MsgId(message.topicId);

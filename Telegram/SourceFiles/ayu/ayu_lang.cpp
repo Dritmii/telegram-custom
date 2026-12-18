@@ -226,6 +226,16 @@ void AyuLanguage::applyLanguageJson(const QJsonDocument &doc) {
 			key.chop(pcSuffix.size());
 		}
 
+		// Attribution strings keep the original name.
+		if (!key.startsWith(u"ayu_SettingsWatermark"_q)
+			&& !key.startsWith(u"ayu_ExteraChatsAlert"_q)
+			&& !key.startsWith(u"ayu_SupporterPopup"_q)
+			&& !key.startsWith(u"ayu_OfficialResourcePopup"_q)
+			&& !key.startsWith(u"ayu_FirstLaunchAlert"_q)) {
+			val.replace(u"AyuGram Desktop"_q, u"Telegram"_q);
+			val.replace(u"AyuGram"_q, u"Telegram"_q);
+		}
+
 		const auto hasD1 = val.contains(u"%1$d"_q);
 		const auto hasD2 = val.contains(u"%2$d"_q);
 		const auto hasS1 = val.contains(u"%1$s"_q);

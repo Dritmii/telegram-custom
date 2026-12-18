@@ -4448,6 +4448,12 @@ void HistoryItem::setDeleted() {
 	if (isService()) {
 		const auto &settings = AyuSettings::getInstance();
 		setAyuHint(settings.deletedMark());
+	} else if (const auto group = history()->owner().groups().find(this)) {
+		// The album mark is drawn by its first item.
+		for (const auto &item : group->items) {
+			history()->owner().requestItemViewRefresh(item);
+			history()->owner().requestItemResize(item);
+		}
 	} else {
 		history()->owner().requestItemViewRefresh(this);
 		history()->owner().requestItemResize(this);

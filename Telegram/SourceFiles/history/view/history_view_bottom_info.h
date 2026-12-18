@@ -62,6 +62,8 @@ public:
 		int64 tonStake = 0;
 		int stars = 0;
 		TimeId scheduleRepeatPeriod = 0;
+		int deletedInAlbum = 0; // Filled only if a part of the album is deleted.
+		int albumSize = 0;
 		std::optional<int> views;
 		std::optional<int> replies;
 		std::optional<int> forwardsCount;

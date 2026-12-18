@@ -12,6 +12,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 #include "core/click_handler_types.h"
 #include "core/ui_integration.h"
 #include "data/data_channel.h"
+#include "data/data_groups.h"
 #include "data/data_message_reactions.h"
 #include "data/data_session.h"
 #include "history/view/media/history_view_media.h"
@@ -544,15 +545,19 @@ void BottomInfo::layout() {
 
 void BottomInfo::layoutDateText() {
 	const auto &settings = AyuSettings::getInstance();
+	const auto deletedText = !(_data.flags & Data::Flag::AyuDeleted)
+		? QString()
+		: _data.albumSize
+		? QString::fromUtf8("%1 %2 из %3 ").arg(settings.deletedMark()).arg(
+			_data.deletedInAlbum).arg(_data.albumSize)
+		: (settings.deletedMark() + ' ');
 	const auto updated = (_data.flags & Data::Flag::Updated);
 	const auto editedPrimary = !updated
 		&& (_data.flags & Data::Flag::EditedPrimary)
 		&& !(_data.flags & Data::Flag::ForwardedDate);
 
 	if (!settings.replaceBottomInfoWithIcons()) {
-		const auto deleted = (_data.flags & Data::Flag::AyuDeleted)
-			? (settings.deletedMark() + ' ')
-			: QString();
+		const auto deleted = deletedText;
 		const auto edited = editedPrimary
 			? QString()
 			: updated
@@ -645,11 +650,7 @@ void BottomInfo::layoutDateText() {
 			burnt.append(' ');
 		}
 
-		auto deleted = tr::marked();
-		if (_data.flags & Data::Flag::AyuDeleted) {
-			deleted = Ui::Text::IconEmoji(&st::deletedIcon);
-			deleted.append(' ');
-		}
+		const auto deleted = tr::marked(deletedText);
 
 		const auto author = settings.filterZalgo()
 			? filterZalgo(_data.author)
@@ -938,7 +939,19 @@ BottomInfo::Data BottomInfoDataFromMessage(not_null<Message*> message) {
 			result.flags |= Flag::Silent;
 		}
 	}
-	if (item->isDeleted()) {
+	if (const auto group = item->history()->owner().groups().find(item)) {
+		const auto total = int(group->items.size());
+		const auto deleted = int(ranges::count_if(
+			group->items,
+			&HistoryItem::isDeleted));
+		if (deleted > 0) {
+			result.flags |= Flag::AyuDeleted;
+			if (deleted < total) {
+				result.deletedInAlbum = deleted;
+				result.albumSize = total;
+			}
+		}
+	} else if (item->isDeleted()) {
 		result.flags |= Flag::AyuDeleted;
 	}
 	if (item->isBurnt()) {

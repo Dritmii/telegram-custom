@@ -777,6 +777,7 @@ void AyuSettings::setReplaceBottomInfoWithIcons(bool val) {
 }
 
 void AyuSettings::setDeletedMark(const QString &val) {
+	if (val.trimmed().isEmpty()) return; // Deleted messages are always marked.
 	if (_deletedMark.current() == val) return;
 	_deletedMark = val;
 	save();
@@ -1305,6 +1306,10 @@ void from_json(const nlohmann::json &j, AyuSettings &s) {
 	s._hideFastShare = ValueOr(j, "hideFastShare", defaults._hideFastShare.current());
 	s._replaceBottomInfoWithIcons = ValueOr(j, "replaceBottomInfoWithIcons", defaults._replaceBottomInfoWithIcons.current());
 	s._deletedMark = ValueOr(j, "deletedMark", defaults._deletedMark.current());
+	if (s._deletedMark.current().trimmed().isEmpty()
+		|| s._deletedMark.current() == QString::fromUtf8("🧹")) {
+		s._deletedMark = defaults._deletedMark.current();
+	}
 	s._editedMark = ValueOr(j, "editedMark", defaults._editedMark.current());
 	s._unlimitedRecentStickers = ValueOr(j, "unlimitedRecentStickers", defaults._unlimitedRecentStickers.current());
 	s._showReactionsPanelInContextMenu = ValueOr(j, "showReactionsPanelInContextMenu", defaults._showReactionsPanelInContextMenu.current());

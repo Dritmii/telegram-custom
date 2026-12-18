@@ -686,7 +686,7 @@ private:
 	rpl::variable<bool> _simpleQuotesAndReplies = false;
 	rpl::variable<bool> _hideFastShare = false;
 	rpl::variable<bool> _replaceBottomInfoWithIcons = true;
-	rpl::variable<QString> _deletedMark = QString::fromUtf8("🧹");
+	rpl::variable<QString> _deletedMark = QString::fromUtf8("удалено");
 	rpl::variable<QString> _editedMark;
 	rpl::variable<bool> _unlimitedRecentStickers = false;
 	rpl::variable<ContextMenuVisibility> _showReactionsPanelInContextMenu = ContextMenuVisibility::Visible;
