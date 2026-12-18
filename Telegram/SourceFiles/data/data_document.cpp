@@ -1231,7 +1231,14 @@ void DocumentData::save(
 		LoadFromCloudSetting fromCloud,
 		bool autoLoading) {
 	Test::NotifyDocumentSave(this, toFile, autoLoading);
-	if (const auto media = activeMediaView(); media && media->loaded(true)) {
+
+	// AyuGram: media of a deleted message exists only as a local file.
+	const auto localOnly = !hasRemoteLocation()
+		&& !hasWebLocation()
+		&& _url.isEmpty()
+		&& !uploading();
+	const auto media = localOnly ? createMediaView() : activeMediaView();
+	if (media && media->loaded(true)) {
 		const auto &l = location(true);
 		if (!toFile.isEmpty()) {
 			if (!media->bytes().isEmpty()) {
@@ -1246,10 +1253,12 @@ void DocumentData::save(
 				Platform::File::PostprocessDownloaded(
 					QFileInfo(file).absoluteFilePath());
 
-				setLocation(Core::FileLocation(toFile));
-				session().local().writeFileLocation(
-					mediaKey(),
-					Core::FileLocation(toFile));
+				if (!localOnly) {
+					setLocation(Core::FileLocation(toFile));
+					session().local().writeFileLocation(
+						mediaKey(),
+						Core::FileLocation(toFile));
+				}
 			} else if (l.accessEnable()) {
 				auto copied = false;
 				const auto &alreadyName = l.name();
@@ -1262,7 +1271,7 @@ void DocumentData::save(
 					}
 				}
 				l.accessDisable();
-				if (copied) {
+				if (copied && !localOnly) {
 					setLocation(Core::FileLocation(toFile));
 					session().local().writeFileLocation(
 						mediaKey(),
@@ -1271,10 +1280,7 @@ void DocumentData::save(
 			}
 		}
 		return;
-	} else if (!hasRemoteLocation()
-		&& !hasWebLocation()
-		&& _url.isEmpty()) {
-		// AyuGram: media of a deleted message exists only as a local file.
+	} else if (localOnly) {
 		return;
 	}
 
@@ -1773,7 +1779,10 @@ auto DocumentData::createStreamingLoader(
 		} else if (!location.isEmpty() && location.accessEnable()) {
 			auto result = Media::Streaming::MakeFileLoader(location.name());
 			location.accessDisable();
-			return result;
+			if (result->size() > 0) {
+				return result;
+			}
+			// The file was removed after the check, reader expects a size.
 		}
 	}
 	return hasRemoteLocation()
@@ -1889,7 +1898,7 @@ void DocumentData::forceIsStreamedAnimation() {
 }
 
 bool DocumentData::isMusicForProfile() const {
-	return isSong();
+	return isSong() && hasRemoteLocation();
 }
 
 bool DocumentData::isVoiceMessage() const {

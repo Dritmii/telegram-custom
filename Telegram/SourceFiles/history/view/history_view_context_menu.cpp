@@ -455,7 +455,8 @@ void AddDocumentActions(
 				}
 			}, &st::menuIconShowInChat);
 		}
-		if (!list->hasCopyMediaRestriction(item)) {
+		if (document->hasRemoteLocation()
+			&& !list->hasCopyMediaRestriction(item)) {
 			menu->addAction(tr::lng_context_save_gif(tr::now), [=] {
 				SaveGif(list->controller(), contextId);
 			}, &st::menuIconGif);
@@ -469,7 +470,8 @@ void AddDocumentActions(
 			[=] { ShowStickerPackInfo(document, list); },
 			&st::menuIconStickers);
 	}
-	const auto sending = item && item->isSending();
+	const auto sending = (item && item->isSending())
+		|| !document->hasRemoteLocation();
 	if (!sending && document->sticker() && !document->sticker()->set) {
 		Api::AddAddToOwnedSetAction(
 			Ui::Menu::CreateAddActionCallback(menu),
@@ -2486,7 +2488,7 @@ void AddSaveSoundForNotifications(
 		not_null<HistoryItem*> item,
 		not_null<DocumentData*> document,
 		not_null<Window::SessionController*> controller) {
-	if (ItemHasTtl(item)) {
+	if (ItemHasTtl(item) || !document->hasRemoteLocation()) {
 		return;
 	}
 	const auto &ringtones = document->session().api().ringtones();

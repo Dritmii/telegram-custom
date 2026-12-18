@@ -51,6 +51,7 @@ constexpr auto kRestorePhotoKeepLimit = int64(1024 * 1024);
 constexpr auto kRestorePhotoSide = 1280;
 constexpr auto kRestoreThumbSide = 320;
 constexpr auto kRestoreBlankThumbSide = 40;
+constexpr auto kRestoreStickerSide = 512;
 constexpr auto kRestoreMaxSide = 10000;
 constexpr auto kRestoreMaxWaveform = 1024;
 
@@ -181,9 +182,15 @@ void Map(not_null<HistoryItem*> item, AyuMessageBase &message) {
 		|| path.contains(QChar(u':'))) {
 		return QString();
 	}
-	const auto result = cWorkingDir() + u"tdata/"_q + path;
-	const auto info = QFileInfo(result);
-	return (info.isFile() && !info.isSymLink()) ? result : QString();
+	const auto tdata = cWorkingDir() + u"tdata/"_q;
+	const auto root = QFileInfo(
+		tdata + u"saved_media"_q).canonicalFilePath();
+	const auto result = QFileInfo(tdata + path).canonicalFilePath();
+	return (!root.isEmpty()
+		&& result.startsWith(root + u"/"_q)
+		&& QFileInfo(result).isFile())
+		? result
+		: QString();
 }
 
 // The same on each launch, so that generated previews are reused in cache.
@@ -213,13 +220,22 @@ void Map(not_null<HistoryItem*> item, AyuMessageBase &message) {
 	}();
 	if (size.isEmpty()) {
 		return {};
-	} else if (bytes.size() > kRestorePhotoKeepLimit
-		|| std::max(size.width(), size.height()) > PhotoData::SideLimit()) {
-		auto result = Images::FromImageInMemory(Images::Read({
-			.content = bytes,
-			.maxSize = QSize(kRestorePhotoSide, kRestorePhotoSide),
-			.forceOpaque = true,
-		}).image, "JPG");
+	}
+	const auto large = (bytes.size() > kRestorePhotoKeepLimit)
+		|| (std::max(size.width(), size.height()) > PhotoData::SideLimit());
+
+	// The header could be fine while the rest of the file is broken.
+	const auto image = Images::Read({
+		.content = bytes,
+		.maxSize = (large
+			? QSize(kRestorePhotoSide, kRestorePhotoSide)
+			: QSize()),
+		.forceOpaque = true,
+	}).image;
+	if (image.isNull()) {
+		return {};
+	} else if (large) {
+		auto result = Images::FromImageInMemory(image, "JPG");
 		result.preloaded = QImage();
 		return result;
 	}
@@ -310,6 +326,21 @@ void Map(not_null<HistoryItem*> item, AyuMessageBase &message) {
 	result.thumbnail = ReadSavedThumbnail(
 		message.hqThumbPath,
 		isVideo ? size : QSize());
+	if (type == SavedType::Sticker && size.isEmpty()) {
+		// Without the dimensions it would be shown as a file.
+		size = QImageReader(path).size();
+		if (size.isEmpty()) {
+			size = QSize(
+				result.thumbnail.location.width(),
+				result.thumbnail.location.height());
+		}
+		size = size.isEmpty()
+			? QSize(kRestoreStickerSide, kRestoreStickerSide)
+			: size.scaled(
+				kRestoreStickerSide,
+				kRestoreStickerSide,
+				Qt::KeepAspectRatio);
+	}
 
 	auto &attributes = result.attributes;
 	auto name = string(u"name"_q);
@@ -519,6 +550,10 @@ void RestoreDeletedMessage(
 	const auto localId = owner->nextLocalMessageId();
 	restored.realIds.emplace(realId);
 	restored.realIdByLocal.emplace(localId, realId);
+	// A photo shown as a file can't be a part of an album with real photos.
+	const auto grouped = media.photo.location.valid()
+		|| (media.valid()
+			&& message.documentType != int(SavedType::Photo));
 	auto fields = HistoryItemCommonFields{
 		.id = localId,
 		.flags = flags,
@@ -526,7 +561,7 @@ void RestoreDeletedMessage(
 		.replyTo = std::move(replyTo),
 		.date = TimeId(message.date),
 		.postAuthor = postAuthor,
-		.groupedId = media.valid() ? uint64(message.groupedId) : 0,
+		.groupedId = grouped ? uint64(message.groupedId) : 0,
 	};
 	const auto date = std::max(TimeId(message.date), TimeId(1));
 	const auto item = media.photo.location.valid()
