@@ -6,12 +6,27 @@
 #include "ayu/ui/settings/settings_appearance.h"
 #include "ayu/ui/settings/settings_ayu_utils.h"
 #include "ayu/ayu_settings.h"
+#include "core/file_utilities.h"
+#include "data/data_cloud_themes.h"
+#include "data/data_wall_paper.h"
+#include "lang/lang_keys.h"
+#include "settings.h"
 #include "settings/sections/settings_chat.h"
 #include "settings/sections/settings_main.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
+#include "ui/boxes/confirm_box.h"
+#include "ui/layers/generic_box.h"
+#include "ui/widgets/buttons.h"
+#include "ui/widgets/color_editor.h"
 #include "ui/wrap/vertical_layout.h"
+#include "ui/painter.h"
 #include "ui/vertical_list.h"
+#include "window/themes/window_theme.h"
+#include "window/themes/window_theme_editor.h"
+#include "window/themes/window_theme_editor_box.h"
+#include "window/themes/window_theme_preview.h"
+#include "window/window_controller.h"
 #include "window/window_session_controller.h"
 
 #include "styles/style_layers.h"
@@ -68,6 +83,448 @@ void BuildBubbles(SectionBuilder &builder, AyuSectionBuilder &ayu) {
 	ayu.addSectionDivider();
 }
 
+// Palette keys are separated by spaces, the first one is shown in the row.
+// Shades are hover / pressed variants, they are counted from the color.
+struct ColorRow {
+	const char *title = nullptr;
+	const char *keys = nullptr;
+	const char *shades = nullptr;
+};
+
+constexpr ColorRow kColorRows[] = {
+	{
+		"Фон приложения",
+		"windowBg boxBg boxSearchBg menuBg contactsBg lightButtonBg "
+		"emojiPanBg emojiPanCategories emojiPanHeaderBg mainMenuBg "
+		"notificationBg introBg mediaPlayerBg mediaviewFileBg "
+		"filterInputActiveBg historyToDownBg overviewCheckBorder "
+		"titleBg titleBgActive titleButtonBg titleButtonBgActive "
+		"titleButtonCloseBg titleButtonCloseBgActive",
+		"windowBgOver windowBgRipple menuBgOver menuBgRipple "
+		"contactsBgOver lightButtonBgOver lightButtonBgRipple "
+		"filterInputInactiveBg boxDividerBg searchedBarBg "
+		"botKbBg botKbDownBg historyToDownBgOver historyToDownBgRipple "
+		"titleButtonBgOver titleButtonBgActiveOver",
+	},
+	{ "Фон чата", "", "" },
+	{
+		"Список чатов",
+		"dialogsBg",
+		"dialogsBgOver dialogsRippleBg",
+	},
+	{
+		"Выделенный чат",
+		"dialogsBgActive dialogsVerifiedIconFgActive dialogsUnreadFgActive",
+		"dialogsRippleBgActive",
+	},
+	{
+		"Папки слева",
+		"sideBarBg",
+		"sideBarBgActive sideBarBgRipple",
+	},
+	{
+		"Верхняя панель чата",
+		"topBarBg historyPinnedBg",
+		"",
+	},
+	{
+		"Мои сообщения",
+		"msgOutBg historyFileOutIconFg historyFileOutRadialFg",
+		"",
+	},
+	{
+		"Чужие сообщения",
+		"msgInBg historyFileInIconFg historyFileInRadialFg",
+		"",
+	},
+	{
+		"Поле ввода",
+		"historyComposeAreaBg historyReplyBg historyComposeButtonBg",
+		"historyComposeButtonBgOver historyComposeButtonBgRipple",
+	},
+	{
+		"Текст",
+		"windowFg windowFgOver windowBoldFg windowBoldFgOver "
+		"boxTextFg boxTitleFg contactsNameFg introTitleFg botKbColor "
+		"mediaviewFileNameFg titleFgActive historyComposeAreaFg "
+		"dialogsNameFg dialogsNameFgOver "
+		"dialogsChatIconFg dialogsChatIconFgOver "
+		"dialogsArchiveFg dialogsArchiveFgOver "
+		"historyTextInFg historyTextInFgSelected "
+		"historyTextOutFg historyTextOutFgSelected "
+		"historyFileNameInFg historyFileNameInFgSelected "
+		"historyFileNameOutFg historyFileNameOutFgSelected",
+		"",
+	},
+	{
+		"Второстепенный текст и значки",
+		"windowSubTextFg windowSubTextFgOver "
+		"placeholderFg placeholderFgActive "
+		"contactsStatusFg contactsStatusFgOver membersAboutLimitFg "
+		"boxTitleAdditionalFg searchedBarFg emojiPanHeaderFg "
+		"introDescriptionFg mediaviewFileSizeFg titleFg "
+		"dialogsDateFg dialogsDateFgOver dialogsTextFg dialogsTextFgOver "
+		"menuIconFg menuIconFgOver dialogsMenuIconFg dialogsMenuIconFgOver "
+		"cancelIconFg cancelIconFgOver boxTitleCloseFg boxTitleCloseFgOver "
+		"historyReplyCancelFg historyReplyCancelFgOver "
+		"historyComposeIconFg historyComposeIconFgOver "
+		"historyToDownFg historyToDownFgOver emojiIconFg",
+		"",
+	},
+	{
+		"Время и пометки",
+		"msgInDateFg msgInDateFgSelected msgOutDateFg msgOutDateFgSelected "
+		"mediaInFg mediaInFgSelected mediaOutFg mediaOutFgSelected "
+		"historyComposeAreaFgService",
+		"",
+	},
+	{
+		"Кнопки и счётчики",
+		"windowBgActive activeButtonBg activeLineFg filterInputBorderFg "
+		"sliderBgActive mediaPlayerActiveFg overviewCheckBgActive "
+		"dialogsUnreadBg dialogsUnreadBgOver "
+		"dialogsVerifiedIconBg dialogsVerifiedIconBgOver "
+		"dialogsMentionIconFg profileVerifiedCheckBg profileAdminStartFg "
+		"msgFileInBg msgWaveformInActive "
+		"msgInReplyBarColor msgInReplyBarSelColor "
+		"historySendIconFg historySendIconFgOver historyReplyIconFg "
+		"sideBarBadgeBg sideBarBadgeBgActive sideBarBadgeBgMutedActive "
+		"sideBarTextFgActive sideBarIconFgActive",
+		"activeButtonBgOver activeButtonBgRipple msgFileInBgOver",
+	},
+	{
+		"Ссылки",
+		"windowActiveTextFg lightButtonFg lightButtonFgOver "
+		"contactsStatusFgOnline dialogsTextFgService "
+		"dialogsTextFgServiceOver historyLinkInFg historyLinkInFgSelected "
+		"historyLinkOutFg historyLinkOutFgSelected "
+		"msgInServiceFg msgInServiceFgSelected "
+		"msgOutServiceFg msgOutServiceFgSelected "
+		"msgFileThumbLinkInFg msgFileThumbLinkInFgSelected "
+		"msgFileThumbLinkOutFg msgFileThumbLinkOutFgSelected",
+		"",
+	},
+};
+
+// The chat background is a wallpaper, it has no palette keys.
+[[nodiscard]] bool IsChatBackground(const ColorRow &row) {
+	return !*row.keys;
+}
+
+// Never a real file, so the theme file chosen by the user stays untouched.
+[[nodiscard]] QString EditedThemePath() {
+	return u"special://edited-colors"_q;
+}
+
+// The look before the first edit, separate for the day and night themes.
+[[nodiscard]] QString ColorsBeforePath() {
+	return cWorkingDir() + (Window::Theme::IsNightMode()
+		? u"tdata/colors-before-night.tdesktop-theme"_q
+		: u"tdata/colors-before-day.tdesktop-theme"_q);
+}
+
+[[nodiscard]] bool ColorsEdited() {
+	const auto &object = Window::Theme::Background()->themeObject();
+	return (object.pathAbsolute == EditedThemePath())
+		&& QFile::exists(ColorsBeforePath());
+}
+
+// All the colors as they are now, with the changed ones replaced.
+[[nodiscard]] QByteArray CurrentPalette(
+		const base::flat_map<QByteArray, QColor> &changed) {
+	auto result = QByteArray();
+	for (const auto &row : style::main_palette::data()) {
+		const auto name = QByteArray(row.name.data(), int(row.name.size()));
+		const auto i = changed.find(name);
+		const auto color = (i != end(changed))
+			? i->second
+			: style::main_palette::get()->colorAtIndex(
+				style::internal::GetPaletteIndex(row.name))->c;
+		result.append(name);
+		result.append(": ");
+		result.append(Window::Theme::ColorHexString(color));
+		result.append(";\n");
+	}
+	return result;
+}
+
+[[nodiscard]] QColor ChatBackgroundColor() {
+	const auto background = Window::Theme::Background();
+	if (const auto fill = background->colorForFill()) {
+		return *fill;
+	}
+	const auto &colors = background->paper().backgroundColors();
+	const auto &image = background->prepared();
+	return !colors.empty()
+		? colors.front()
+		: !image.isNull()
+		? image.pixelColor(image.rect().center())
+		: st::windowBg->c;
+}
+
+[[nodiscard]] QColor RowColor(const ColorRow &row) {
+	if (IsChatBackground(row)) {
+		return ChatBackgroundColor();
+	}
+	const auto name = QByteArray(row.keys).split(' ').front();
+	return style::main_palette::get()->colorAtIndex(
+		style::internal::GetPaletteIndex(
+			QLatin1String(name.constData(), name.size())))->c;
+}
+
+[[nodiscard]] QColor ShadeOf(const QColor &color) {
+	const auto hsl = color.toHsl();
+	const auto lightness = hsl.lightness();
+	return QColor::fromHsl(
+		hsl.hslHue(),
+		hsl.hslSaturation(),
+		lightness + (lightness < 128 ? 20 : -20)).toRgb();
+}
+
+[[nodiscard]] bool WriteBytes(const QString &path, const QByteArray &bytes) {
+	auto file = QFile(path);
+	return file.open(QIODevice::WriteOnly)
+		&& (file.write(bytes) == bytes.size())
+		&& file.flush();
+}
+
+// Local only, nothing is uploaded to the cloud themes.
+bool ApplyThemeContent(const QByteArray &content, const QString &path) {
+	using namespace Window::Theme;
+
+	auto preview = PreviewFromFile(content, QString(), Data::CloudTheme());
+	if (!preview) {
+		return false;
+	}
+	preview->object.pathAbsolute = path;
+	preview->object.pathRelative = path;
+	const auto tile = Background()->tile();
+	preview->instance.tiled = tile;
+	preview->instance.cached.tiled = tile;
+	Apply(std::move(preview));
+	KeepApplied();
+	return true;
+}
+
+bool ApplyRowColor(const ColorRow &row, const QColor &color) {
+	using namespace Window::Theme;
+
+	if (!ColorsEdited()
+		&& !WriteBytes(
+			ColorsBeforePath(),
+			CollectForExport(CurrentPalette({})))) {
+		return false;
+	}
+	auto changed = base::flat_map<QByteArray, QColor>();
+	if (!IsChatBackground(row)) {
+		for (const auto &key : QByteArray(row.keys).split(' ')) {
+			changed[key] = color;
+		}
+		const auto shade = ShadeOf(color);
+		for (const auto &key : QByteArray(row.shades).split(' ')) {
+			changed[key] = shade;
+		}
+	}
+	// Custom wallpapers are stored separately and they stay as they are.
+	const auto palette = CurrentPalette(changed);
+	const auto content = Data::IsThemeWallPaper(Background()->paper())
+		? CollectForExport(palette)
+		: palette;
+	if (!ApplyThemeContent(content, EditedThemePath())) {
+		return false;
+	}
+	if (IsChatBackground(row)) {
+		const auto slug = color.name(QColor::HexRgb).mid(1);
+		if (const auto paper = Data::WallPaper::FromColorsSlug(slug)) {
+			Background()->set(*paper);
+		}
+	}
+	return true;
+}
+
+bool RestoreColors() {
+	using namespace Window::Theme;
+
+	const auto path = ColorsBeforePath();
+	const auto &paper = Background()->paper();
+	const auto withBackground = Data::IsThemeWallPaper(paper)
+		|| (!paper.isPattern() && paper.backgroundColors().size() == 1);
+	auto content = QByteArray();
+	if (withBackground) {
+		auto file = QFile(path);
+		if (file.open(QIODevice::ReadOnly)) {
+			content = file.readAll();
+		}
+	} else {
+		content = ReadPaletteContent(path).value_or(QByteArray());
+	}
+	if (content.isEmpty()
+		|| !ApplyThemeContent(content, u"special://restored-colors"_q)) {
+		return false;
+	}
+	QFile::remove(path);
+	return true;
+}
+
+[[nodiscard]] bool CheckNotEditing(
+		not_null<Window::SessionController*> controller) {
+	if (!Window::Theme::Background()->editingTheme()) {
+		return true;
+	}
+	controller->show(Ui::MakeInformBox(
+		tr::lng_theme_editor_cant_change_theme()));
+	return false;
+}
+
+void ShowThemeError(not_null<Window::SessionController*> controller) {
+	controller->show(Ui::MakeInformBox(tr::lng_theme_editor_error()));
+}
+
+void EditRowColor(
+		not_null<Window::SessionController*> controller,
+		const ColorRow &row) {
+	if (!CheckNotEditing(controller)) {
+		return;
+	}
+	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
+		const auto editor = box->addRow(object_ptr<ColorEditor>(
+			box,
+			ColorEditor::Mode::RGBA,
+			RowColor(row)));
+		const auto save = crl::guard(controller, [=] {
+			// Semi-transparent backgrounds are not repainted correctly.
+			auto color = editor->color();
+			color.setAlpha(255);
+			const auto applied = ApplyRowColor(row, color);
+			box->closeBox();
+			if (!applied) {
+				ShowThemeError(controller);
+			}
+		});
+		editor->submitRequests(
+		) | rpl::on_next(save, editor->lifetime());
+
+		box->setFocusCallback([=] {
+			editor->setInnerFocus();
+		});
+		box->addButton(tr::lng_settings_save(), save);
+		box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
+		box->setTitle(rpl::single(QString::fromUtf8(row.title)));
+		box->setWidth(editor->width());
+	}));
+}
+
+void AddColorRow(
+		not_null<Window::SessionController*> controller,
+		not_null<Ui::VerticalLayout*> container,
+		const ColorRow &row) {
+	const auto button = AddButtonWithIcon(
+		container,
+		rpl::single(QString::fromUtf8(row.title)),
+		st::settingsButtonNoIcon);
+	button->setClickedCallback([=] {
+		EditRowColor(controller, row);
+	});
+
+	const auto size = st::settingsAccentColorSize;
+	const auto sample = Ui::CreateChild<Ui::RpWidget>(button.get());
+	sample->setAttribute(Qt::WA_TransparentForMouseEvents);
+	sample->resize(size, size);
+	button->sizeValue(
+	) | rpl::on_next([=](QSize outer) {
+		sample->moveToRight(
+			st::settingsButtonRightSkip,
+			(outer.height() - size) / 2,
+			outer.width());
+	}, sample->lifetime());
+	sample->paintRequest(
+	) | rpl::on_next([=] {
+		auto p = QPainter(sample);
+		auto hq = PainterHighQualityEnabler(p);
+		// The outline is for colors equal to the background.
+		p.setPen(st::windowSubTextFg);
+		p.setBrush(RowColor(row));
+		p.drawEllipse(QRectF(sample->rect()).adjusted(0.5, 0.5, -0.5, -0.5));
+	}, sample->lifetime());
+	Window::Theme::Background()->updates(
+	) | rpl::on_next([=] {
+		sample->update();
+	}, sample->lifetime());
+	sample->show();
+}
+
+void SaveColorsToFile(
+		not_null<Window::SessionController*> controller,
+		QPointer<QWidget> parent) {
+	FileDialog::GetWritePath(
+		parent,
+		tr::lng_theme_editor_choose_name(tr::now),
+		u"Themes (*.tdesktop-theme)"_q,
+		u"my-colors.tdesktop-theme"_q,
+		crl::guard(controller, [=](const QString &path) {
+			if (WriteBytes(
+					path,
+					Window::Theme::CollectForExport(CurrentPalette({})))) {
+				controller->showToast(tr::lng_theme_editor_done(tr::now));
+			} else {
+				ShowThemeError(controller);
+			}
+		}));
+}
+
+void BuildColors(SectionBuilder &builder) {
+	builder.add([](const WidgetContext &ctx) {
+		const auto container = ctx.container;
+		const auto controller = ctx.controller;
+
+		Ui::AddSkip(container);
+		Ui::AddSubsectionTitle(
+			container,
+			rpl::single(QString::fromUtf8("Цвета")));
+		for (const auto &row : kColorRows) {
+			AddColorRow(controller, container, row);
+		}
+		AddButtonWithIcon(
+			container,
+			rpl::single(QString::fromUtf8("Все цвета")),
+			st::settingsButton,
+			{ &st::menuIconPalette }
+		)->setClickedCallback([=] {
+			if (CheckNotEditing(controller)) {
+				Window::Theme::StartEditor(
+					&controller->window(),
+					Data::CloudTheme());
+			}
+		});
+		AddButtonWithIcon(
+			container,
+			rpl::single(QString::fromUtf8("Вернуть как было")),
+			st::settingsButton,
+			{ &st::menuIconRestore }
+		)->setClickedCallback([=] {
+			if (!CheckNotEditing(controller)) {
+				return;
+			} else if (!ColorsEdited()) {
+				controller->showToast(
+					QString::fromUtf8("Цвета здесь ещё не менялись"));
+			} else if (!RestoreColors()) {
+				ShowThemeError(controller);
+			}
+		});
+		AddButtonWithIcon(
+			container,
+			rpl::single(QString::fromUtf8("Сохранить в файл")),
+			st::settingsButton,
+			{ &st::menuIconDownload }
+		)->setClickedCallback([=] {
+			SaveColorsToFile(controller, container.get());
+		});
+		Ui::AddSkip(container);
+		Ui::AddDivider(container);
+		return SectionBuilder::WidgetToAdd{};
+	});
+}
+
 void BuildThemes(SectionBuilder &builder) {
 	builder.add([](const WidgetContext &ctx) {
 		const auto container = ctx.container.get();
@@ -95,6 +552,7 @@ const auto kMeta = BuildHelper({
 
 	builder.addSkip();
 	BuildBubbles(builder, ayu);
+	BuildColors(builder);
 	BuildThemes(builder);
 	builder.addDivider();
 	builder.addSkip();
