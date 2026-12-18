@@ -1,6 +1,6 @@
-# Agent Guide for AyuGram Desktop
+# Agent Guide for Telegram Custom
 
-This guide defines repository-wide instructions for coding agents working with the AyuGram Desktop (Telegram Desktop fork) codebase.
+This guide defines repository-wide instructions for coding agents working with the Telegram Custom (Telegram Desktop fork) codebase.
 
 Avoid building the project.
 

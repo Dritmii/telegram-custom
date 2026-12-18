@@ -28,7 +28,7 @@ Choose an empty folder for the future build, for example **D:\\TBuild**. It will
 ## Initialize terminal
 
 Before preparing libraries and running build commands, initialize the Visual Studio environment for your target architecture.
-The default modern toolset from Visual Studio 2026 (`v145`) does not support Windows 7, so x64 builds of AyuGram Desktop must use `-vcvars_ver=14.44` (`v144.4`, based on `v143` with Windows 7 support).
+The default modern toolset from Visual Studio 2026 (`v145`) does not support Windows 7, so x64 builds of Telegram Custom must use `-vcvars_ver=14.44` (`v144.4`, based on `v143` with Windows 7 support).
 
 For Visual Studio installation:
 
@@ -44,7 +44,7 @@ For `winarm` (ARM64, on an ARM64 host), initialize the toolset used for the appl
 
 MSVC 19.52 before 19.52.37025 generates incorrect ARM64 FFmpeg code ([issue #31570](https://github.com/telegramdesktop/tdesktop/issues/31570)). With those versions, dependency preparation automatically selects the 14.51 toolset for FFmpeg alone. Install the 14.51 ARM64 build tools in the same Visual Studio instance; MSVC 19.51.36256 has been verified. Other dependencies and the application keep the terminal's selected toolset. Fixed 19.52 versions build FFmpeg with the selected toolset as well.
 
-Run dependency preparation and accept the FFmpeg rebuild, then rebuild AyuGram. The ARM64 FFmpeg cache includes the compiler actually used for FFmpeg, so an existing library built by the affected compiler is not reused automatically. Keep FFmpeg's default non-LTO compilation and use the newer toolset for the final application link when mixing compiler versions.
+Run dependency preparation and accept the FFmpeg rebuild, then rebuild the app. The ARM64 FFmpeg cache includes the compiler actually used for FFmpeg, so an existing library built by the affected compiler is not reused automatically. Keep FFmpeg's default non-LTO compilation and use the newer toolset for the final application link when mixing compiler versions.
 
 Run both `Clone source code and prepare libraries` and `Build the project` sections in the terminal initialized with one of the commands above.
 
@@ -52,7 +52,7 @@ Run both `Clone source code and prepare libraries` and `Build the project` secti
 
 In the initialized terminal, go to ***BuildPath*** and run
 
-    git clone --recursive https://github.com/AyuGram/AyuGramDesktop.git tdesktop
+    git clone --recursive https://github.com/Dritmii/telegram-custom.git tdesktop
     tdesktop\Telegram\build\prepare\win.bat
 
 ## Build the project
