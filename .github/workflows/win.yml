@@ -68,7 +68,9 @@ jobs:
 
           sed -i '/CMAKE_${lang}_FLAGS_DEBUG_INIT/s/${_Zi}//' "$PROGRAMFILES"/CMake/share/cmake*/Modules/Platform/Windows-MSVC.cmake
 
-          echo "$(sha256sum $TBUILD/$REPO_NAME/$PREPARE_PATH | awk '{ print $1 }')" >> CACHE_KEY.txt
+          # Not prepare.py: each stage checks its own key, so one changed
+          # library must not throw away the hours spent on all the others.
+          echo "v2" >> CACHE_KEY.txt
           echo "$SDK" >> CACHE_KEY.txt
           echo "CACHE_KEY=$(sha256sum CACHE_KEY.txt | awk '{ print $1 }')" >> $GITHUB_ENV
 
@@ -94,7 +96,9 @@ jobs:
         with:
           path: ${{ env.TBUILD }}\ThirdParty
           key: third-party-${{ env.CACHE_KEY }}-none
-          restore-keys: third-party-${{ env.CACHE_KEY }}-
+          restore-keys: |
+            third-party-${{ env.CACHE_KEY }}-
+            third-party-d8eccaef6ee915a7dd74d3b49eb2804eb9ab49ff06a71742cdcbb8cdae2dafbc-50266574537
 
       - name: Libraries cache.
         id: cache-libs
@@ -102,7 +106,9 @@ jobs:
         with:
           path: ${{ env.LibrariesPath }}
           key: libs-${{ env.CACHE_KEY }}-none
-          restore-keys: libs-${{ env.CACHE_KEY }}-
+          restore-keys: |
+            libs-${{ env.CACHE_KEY }}-
+            libs-d8eccaef6ee915a7dd74d3b49eb2804eb9ab49ff06a71742cdcbb8cdae2dafbc-50266574537
 
       - name: Libraries.
         id: libs
