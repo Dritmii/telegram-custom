@@ -492,7 +492,10 @@ crl::time OnlineChangeTimeout(not_null<UserData*> user, TimeId now) {
 	if (user->isServiceUser() || user->isBot()) {
 		return kMaxOnlineChangeTimeout;
 	}
-	return OnlineChangeTimeout(user->lastseen(), now);
+	const auto result = OnlineChangeTimeout(user->lastseen(), now);
+	return user->lastseen().isHidden() // Noticed activity may change.
+		? std::min(result, 5 * 60 * crl::time(1000))
+		: result;
 }
 
 [[nodiscard]] static QString WithActivity(
@@ -501,7 +504,7 @@ crl::time OnlineChangeTimeout(not_null<UserData*> user, TimeId now) {
 		TimeId now) {
 	if (user->isSelf()
 		|| user->lastseen().isOnline(now)
-		|| user->lastseen().onlineTill()) {
+		|| !user->lastseen().isHidden()) {
 		return status; // The exact time is known.
 	}
 	const auto activity = AyuActivity::Text(peerToUser(user->id).bare, now);
