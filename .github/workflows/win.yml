@@ -138,7 +138,20 @@ jobs:
           path: ${{ env.LibrariesPath }}
           key: libs-${{ env.CACHE_KEY }}-${{ github.run_id }}
 
+      # Objects of the previous run, so that only changed files are compiled.
+      - name: Build cache.
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}\out
+          key: out-${{ env.CACHE_KEY }}-none
+          restore-keys: |
+            out-${{ env.CACHE_KEY }}-
+
+      - name: Source times.
+        run: python %TBUILD%\%REPO_NAME%\Telegram\build\source_times.py %TBUILD%\%REPO_NAME% %TBUILD%\%REPO_NAME%\out\source_times.json
+
       - name: AyuGram build.
+        id: build
         run: |
           cd /d %TBUILD%\%REPO_NAME%\Telegram || exit /b 1
 
@@ -166,3 +179,10 @@ jobs:
           name: AyuGram-win-x64
           path: artifact\
           retention-days: 7
+
+      - name: Save build cache.
+        if: always() && steps.build.outcome != 'skipped'
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ env.TBUILD }}\${{ env.REPO_NAME }}\out
+          key: out-${{ env.CACHE_KEY }}-${{ github.run_id }}
