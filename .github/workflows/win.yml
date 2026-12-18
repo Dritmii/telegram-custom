@@ -109,6 +109,8 @@ jobs:
         timeout-minutes: 320
         run: |
           set CARGO_INCREMENTAL=0
+          rem dump_syms needs ATL, the runner has none for this toolset; symbols are not used here
+          set SKIP_DUMPSYMS=1
           %TBUILD%\%REPO_NAME%\Telegram\build\prepare\win.bat silent
 
       - name: Free up some disk space.
