@@ -7,6 +7,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 */
 #include "history/view/media/history_view_call.h"
 
+#include "ayu/ayu_settings.h"
 #include "calls/calls_instance.h"
 #include "core/application.h"
 #include "core/click_handler_types.h"
@@ -36,6 +37,12 @@ using State = Data::CallState;
 	return (state != State::Missed && state != State::Busy)
 		? duration
 		: 0;
+}
+
+[[nodiscard]] QString DeletedPrefix(not_null<HistoryItem*> item) {
+	return item->showDeletedMark()
+		? QString(AyuSettings::getInstance().deletedMark() + ' ')
+		: QString();
 }
 
 } // namespace
@@ -84,7 +91,7 @@ QSize Call::countOptimalSize() {
 	_textWidth = st::semiboldFont->width(_text);
 	const auto statusWidth = st::historyCallArrowIn.width()
 		+ st::historyCallStatusSkip
-		+ st::normalFont->width(_status);
+		+ st::normalFont->width(DeletedPrefix(_parent->data()) + _status);
 	const auto &icon = _video
 		? st::historyCallCameraInIcon
 		: _conference
@@ -148,7 +155,11 @@ void Call::draw(Painter &p, const PaintContext &context) const {
 
 	p.setFont(st::normalFont);
 	p.setPen(stm->mediaFg);
-	p.drawTextLeft(statusleft, statustop, paintw, _status);
+	p.drawTextLeft(
+		statusleft,
+		statustop,
+		paintw,
+		DeletedPrefix(_parent->data()) + _status);
 
 	icon.paint(p, paintw - st::historyCallIconPosition.x() - icon.width(), st::historyCallIconPosition.y() - topMinus, paintw);
 }

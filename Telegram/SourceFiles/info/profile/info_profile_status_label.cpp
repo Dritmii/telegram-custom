@@ -145,7 +145,7 @@ void StatusLabel::refresh() {
 			const auto updateIn = Data::OnlineChangeTimeout(
 				user,
 				currentTime);
-			if (showOnline) {
+			if (showOnline || user->lastseen().isHidden()) {
 				_refreshTimer.callOnce(updateIn);
 			}
 			return MaybeHiddenPrefixed(

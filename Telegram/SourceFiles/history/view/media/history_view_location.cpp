@@ -563,6 +563,15 @@ void Location::draw(Painter &p, const PaintContext &context) const {
 				p,
 				context,
 				{ paintx, painty, paintw, painth });
+			if (_parent->data()->showDeletedMark()) {
+				_parent->drawInfo(
+					p,
+					context,
+					paintx + paintw,
+					painty,
+					paintx * 2 + paintw,
+					InfoDisplayType::Image);
+			}
 		}
 	}
 	paintText();

@@ -826,6 +826,7 @@ void History::destroyDeletedMessages(MsgId topicRootId) {
 	auto toDestroy = std::vector<not_null<HistoryItem*>>();
 	for (const auto &message : _items) {
 		if (message->isDeleted()
+			&& !message->isFakeHistoryItem() // Owned by some preview.
 			&& (!topicRootId || message->topicRootId() == topicRootId)) {
 			toDestroy.push_back(message.get());
 		}

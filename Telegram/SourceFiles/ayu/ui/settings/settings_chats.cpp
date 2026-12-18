@@ -181,23 +181,23 @@ void BuildMarks(
 		.setter = &AyuSettings::setReplaceBottomInfoWithIcons,
 	});
 
-	builder.scope([&] {
-		builder.addButton({
-			.id = u"ayu/deletedMark"_q,
-			.title = tr::ayu_DeletedMarkText(),
-			.st = &st::settingsButtonNoIcon,
-			.label = AyuSettings::getInstance().deletedMarkValue(),
-			.onClick = [=] {
-				controller->show(Box<EditMarkBox>(
-					tr::ayu_DeletedMarkText(),
-					settings->deletedMark(),
-					QString::fromUtf8("удалено"),
-					[=](const QString &value) {
-						AyuSettings::getInstance().setDeletedMark(value);
-					}));
-			},
-		});
+	builder.addButton({
+		.id = u"ayu/deletedMark"_q,
+		.title = tr::ayu_DeletedMarkText(),
+		.st = &st::settingsButtonNoIcon,
+		.label = AyuSettings::getInstance().deletedMarkValue(),
+		.onClick = [=] {
+			controller->show(Box<EditMarkBox>(
+				tr::ayu_DeletedMarkText(),
+				settings->deletedMark(),
+				QString::fromUtf8("удалено"),
+				[=](const QString &value) {
+					AyuSettings::getInstance().setDeletedMark(value);
+				}));
+		},
+	});
 
+	builder.scope([&] {
 		builder.addButton({
 			.id = u"ayu/editedMark"_q,
 			.title = tr::ayu_EditedMarkText(),
