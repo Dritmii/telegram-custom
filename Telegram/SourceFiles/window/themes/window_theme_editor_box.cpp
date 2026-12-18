@@ -756,35 +756,6 @@ void CreateForExistingBox(
 	box->addButton(tr::lng_cancel(), [=] { box->closeBox(); });
 }
 
-void SaveTheme(
-		not_null<Window::Controller*> window,
-		const Data::CloudTheme &cloud,
-		const QByteArray &palette,
-		Fn<void()> unlock) {
-	Expects(window->account().sessionExists());
-
-	using Data::CloudTheme;
-
-	const auto save = [=](const CloudTheme &fields) {
-		unlock();
-		window->show(Box(SaveThemeBox, window, fields, palette));
-	};
-	if (cloud.id) {
-		window->account().session().api().request(MTPaccount_GetTheme(
-			MTP_string(Data::CloudThemes::Format()),
-			MTP_inputTheme(MTP_long(cloud.id), MTP_long(cloud.accessHash))
-		)).done([=](const MTPTheme &result) {
-			result.match([&](const MTPDtheme &data) {
-				save(CloudTheme::Parse(&window->account().session(), data));
-			});
-		}).fail([=] {
-			save(CloudTheme());
-		}).send();
-	} else {
-		save(CloudTheme());
-	}
-}
-
 struct CollectedData {
 	QByteArray originalContent;
 	ParsedTheme originalParsed;
@@ -811,6 +782,8 @@ struct CollectedData {
 	auto parsed = ParsedTheme();
 	parsed.palette = StripCloudTextFields(palette);
 	parsed.isPng = false;
+	parsed.tiled = Background()->tile()
+		&& Background()->paper().backgroundColors().empty();
 	if (changed) {
 		QBuffer buffer(&parsed.background);
 		background.save(&buffer, "JPG", 87);
@@ -825,6 +798,51 @@ struct CollectedData {
 
 QByteArray CollectForExport(const QByteArray &palette) {
 	return PackTheme(CollectData(palette).parsed);
+}
+
+void SaveTheme(
+		not_null<Window::Controller*> window,
+		const Data::CloudTheme &cloud,
+		const QByteArray &palette,
+		Fn<void()> unlock) {
+	Expects(window->account().sessionExists());
+
+	using Data::CloudTheme;
+
+	const auto save = [=](const CloudTheme &fields) {
+		unlock();
+		window->show(Box(SaveThemeBox, window, fields, palette));
+	};
+	if (cloud.id) {
+		window->account().session().api().request(MTPaccount_GetTheme(
+			MTP_string(Data::CloudThemes::Format()),
+			MTP_inputTheme(MTP_long(cloud.id), MTP_long(cloud.accessHash))
+		)).done([=](const MTPTheme &result) {
+			result.match([&](const MTPDtheme &data) {
+				save(CloudTheme::Parse(&window->account().session(), data));
+			});
+		}).fail([=] {
+			save(CloudTheme());
+		}).send();
+	} else {
+		// AyuGram: new themes are saved locally, nothing is uploaded.
+		unlock();
+		const auto collected = CollectData(palette);
+		const auto content = PackTheme(collected.parsed);
+		if (content.isEmpty()) {
+			window->show(Ui::MakeInformBox(tr::lng_theme_editor_error()));
+			return;
+		}
+		Background()->clearEditingTheme(ClearEditing::KeepChanges);
+		window->showRightColumn(nullptr);
+		KeepFromEditor(
+			collected.originalContent,
+			collected.originalParsed,
+			CloudTheme(),
+			content,
+			collected.parsed,
+			collected.background);
+	}
 }
 
 void SaveThemeBox(
@@ -1027,7 +1045,7 @@ ParsedTheme ParseTheme(
 		return raw.background.isEmpty() ? ParsedTheme() : result();
 	}
 	raw.isPng = false;
-	if (!fromFile("background.jpg") || !raw.background.isEmpty()) {
+	if (!fromFile("tiled.jpg") || !raw.background.isEmpty()) {
 		return raw.background.isEmpty() ? ParsedTheme() : result();
 	}
 	return result();

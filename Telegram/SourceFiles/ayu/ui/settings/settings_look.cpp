@@ -15,6 +15,7 @@
 #include "settings/sections/settings_main.h"
 #include "settings/settings_builder.h"
 #include "settings/settings_common.h"
+#include "storage/localstorage.h"
 #include "ui/boxes/confirm_box.h"
 #include "ui/layers/generic_box.h"
 #include "ui/widgets/buttons.h"
@@ -32,6 +33,8 @@
 #include "styles/style_layers.h"
 #include "styles/style_menu_icons.h"
 #include "styles/style_settings.h"
+
+#include <QtCore/QSaveFile>
 
 namespace Settings {
 
@@ -219,13 +222,15 @@ constexpr ColorRow kColorRows[] = {
 // The look before the first edit, separate for the day and night themes.
 [[nodiscard]] QString ColorsBeforePath() {
 	return cWorkingDir() + (Window::Theme::IsNightMode()
-		? u"tdata/colors-before-night.tdesktop-theme"_q
-		: u"tdata/colors-before-day.tdesktop-theme"_q);
+		? u"tdata/colors-before-night"_q
+		: u"tdata/colors-before-day"_q);
 }
 
+// The full editor saves local themes with an empty document id.
 [[nodiscard]] bool ColorsEdited() {
 	const auto &object = Window::Theme::Background()->themeObject();
-	return (object.pathAbsolute == EditedThemePath())
+	return (object.pathAbsolute == EditedThemePath()
+			|| object.pathAbsolute == Window::Theme::CachedThemePath(0))
 		&& QFile::exists(ColorsBeforePath());
 }
 
@@ -282,37 +287,73 @@ constexpr ColorRow kColorRows[] = {
 }
 
 [[nodiscard]] bool WriteBytes(const QString &path, const QByteArray &bytes) {
-	auto file = QFile(path);
-	return file.open(QIODevice::WriteOnly)
+	auto file = QSaveFile(path);
+	return !bytes.isEmpty()
+		&& file.open(QIODevice::WriteOnly)
 		&& (file.write(bytes) == bytes.size())
-		&& file.flush();
+		&& file.commit();
+}
+
+// The image is empty if the wallpaper doesn't need it.
+[[nodiscard]] std::pair<Data::WallPaper, QImage> CurrentWallPaper() {
+	const auto background = Window::Theme::Background();
+	const auto &paper = background->paper();
+	if (Data::IsThemeWallPaper(paper) || Data::IsDefaultWallPaper(paper)) {
+		return { paper, QImage() };
+	} else if (paper.isPattern()) {
+		// The pattern itself is not available, only the resulting image.
+		return {
+			Data::WallPaper(paper.id()),
+			background->createCurrentImage(),
+		};
+	} else if (!paper.backgroundColors().empty()) {
+		return { paper, QImage() };
+	}
+	// The prepared image is already blurred.
+	return { paper.withBlurred(false), background->prepared() };
+}
+
+// The theme and the wallpaper as they were before the first edit.
+[[nodiscard]] bool SaveColorsBefore() {
+	using namespace Window::Theme;
+
+	const auto object = Local::ReadThemeContent();
+	const auto [paper, image] = CurrentWallPaper();
+	auto bytes = QByteArray();
+	{
+		auto stream = QDataStream(&bytes, QIODevice::WriteOnly);
+		stream.setVersion(QDataStream::Qt_5_1);
+		stream
+			<< object.pathAbsolute
+			<< object.content
+			<< paper.serialize()
+			<< image
+			<< Background()->tile();
+	}
+	return WriteBytes(ColorsBeforePath(), bytes);
 }
 
 // Local only, nothing is uploaded to the cloud themes.
-bool ApplyThemeContent(const QByteArray &content, const QString &path) {
-	using namespace Window::Theme;
-
-	auto preview = PreviewFromFile(content, QString(), Data::CloudTheme());
+bool ApplyPreview(
+		std::unique_ptr<Window::Theme::Preview> preview,
+		const QString &path) {
 	if (!preview) {
 		return false;
 	}
 	preview->object.pathAbsolute = path;
 	preview->object.pathRelative = path;
-	const auto tile = Background()->tile();
-	preview->instance.tiled = tile;
-	preview->instance.cached.tiled = tile;
-	Apply(std::move(preview));
-	KeepApplied();
+	if (preview->instance.background.isNull()) {
+		preview->instance.tiled = Window::Theme::Background()->tile();
+	}
+	Window::Theme::Apply(std::move(preview));
+	Window::Theme::KeepApplied();
 	return true;
 }
 
 bool ApplyRowColor(const ColorRow &row, const QColor &color) {
 	using namespace Window::Theme;
 
-	if (!ColorsEdited()
-		&& !WriteBytes(
-			ColorsBeforePath(),
-			CollectForExport(CurrentPalette({})))) {
+	if (!ColorsEdited() && !SaveColorsBefore()) {
 		return false;
 	}
 	auto changed = base::flat_map<QByteArray, QColor>();
@@ -330,7 +371,9 @@ bool ApplyRowColor(const ColorRow &row, const QColor &color) {
 	const auto content = Data::IsThemeWallPaper(Background()->paper())
 		? CollectForExport(palette)
 		: palette;
-	if (!ApplyThemeContent(content, EditedThemePath())) {
+	if (!ApplyPreview(
+			PreviewFromFile(content, QString(), Data::CloudTheme()),
+			EditedThemePath())) {
 		return false;
 	}
 	if (IsChatBackground(row)) {
@@ -345,24 +388,70 @@ bool ApplyRowColor(const ColorRow &row, const QColor &color) {
 bool RestoreColors() {
 	using namespace Window::Theme;
 
-	const auto path = ColorsBeforePath();
-	const auto &paper = Background()->paper();
-	const auto withBackground = Data::IsThemeWallPaper(paper)
-		|| (!paper.isPattern() && paper.backgroundColors().size() == 1);
+	auto path = QString();
 	auto content = QByteArray();
-	if (withBackground) {
-		auto file = QFile(path);
-		if (file.open(QIODevice::ReadOnly)) {
-			content = file.readAll();
+	auto serialized = QByteArray();
+	auto image = QImage();
+	auto tile = false;
+	{
+		auto file = QFile(ColorsBeforePath());
+		if (!file.open(QIODevice::ReadOnly)) {
+			return false;
 		}
-	} else {
-		content = ReadPaletteContent(path).value_or(QByteArray());
+		auto stream = QDataStream(&file);
+		stream.setVersion(QDataStream::Qt_5_1);
+		stream >> path >> content >> serialized >> image >> tile;
+		if (stream.status() != QDataStream::Ok) {
+			return false;
+		}
 	}
-	if (content.isEmpty()
-		|| !ApplyThemeContent(content, u"special://restored-colors"_q)) {
+	const auto was = Data::WallPaper::FromSerialized(serialized);
+	if (!was) {
 		return false;
 	}
-	QFile::remove(path);
+	const auto background = Background();
+
+	// Only a background chosen here or in the full editor is replaced.
+	const auto &now = background->paper();
+	const auto edited = (background->themeObject().pathAbsolute
+			== CachedThemePath(0))
+		|| (Data::IsCustomWallPaper(now)
+			&& !now.isPattern()
+			&& (now.backgroundColors().size() == 1));
+	auto target = edited
+		? std::make_pair(*was, std::move(image))
+		: CurrentWallPaper();
+	const auto fromTheme = Data::IsThemeWallPaper(target.first);
+
+	if (path.isEmpty() && IsNightMode()) {
+		path = NightThemePath();
+	}
+	const auto isDefault = path.isEmpty();
+	if (isDefault) {
+		ApplyDefaultWithPath(path);
+		KeepApplied();
+	} else {
+		const auto embedded = IsEmbeddedTheme(path);
+		auto preview = PreviewFromFile(
+			embedded ? QByteArray() : content,
+			embedded ? path : QString(),
+			Data::CloudTheme());
+		if (preview && !fromTheme) {
+			// The separate wallpaper stays with the restored theme.
+			preview->instance.background = QImage();
+		}
+		if (!ApplyPreview(std::move(preview), path)) {
+			return false;
+		}
+	}
+	if ((edited || isDefault)
+		&& (!fromTheme || !Data::IsThemeWallPaper(background->paper()))) {
+		background->set(target.first, std::move(target.second));
+	}
+	if (edited) {
+		background->setTile(tile);
+	}
+	QFile::remove(ColorsBeforePath());
 	return true;
 }
 
@@ -386,12 +475,23 @@ void EditRowColor(
 	if (!CheckNotEditing(controller)) {
 		return;
 	}
+	const auto night = Window::Theme::IsNightMode();
+	const auto path = Window::Theme::Background()->themeObject().pathAbsolute;
 	controller->show(Box([=](not_null<Ui::GenericBox*> box) {
 		const auto editor = box->addRow(object_ptr<ColorEditor>(
 			box,
 			ColorEditor::Mode::RGBA,
 			RowColor(row)));
 		const auto save = crl::guard(controller, [=] {
+			const auto background = Window::Theme::Background();
+			if (background->editingTheme()
+				|| (Window::Theme::IsNightMode() != night)
+				|| (background->themeObject().pathAbsolute != path)) {
+				box->closeBox();
+				controller->showToast(QString::fromUtf8(
+					"Тема сменилась, выберите цвет ещё раз"));
+				return;
+			}
 			// Semi-transparent backgrounds are not repainted correctly.
 			auto color = editor->color();
 			color.setAlpha(255);
@@ -453,11 +553,10 @@ void AddColorRow(
 	sample->show();
 }
 
-void SaveColorsToFile(
-		not_null<Window::SessionController*> controller,
-		QPointer<QWidget> parent) {
+void SaveColorsToFile(not_null<Window::SessionController*> controller) {
+	// No parent, the settings could be closed while choosing the file.
 	FileDialog::GetWritePath(
-		parent,
+		QPointer<QWidget>(),
 		tr::lng_theme_editor_choose_name(tr::now),
 		u"Themes (*.tdesktop-theme)"_q,
 		u"my-colors.tdesktop-theme"_q,
@@ -490,11 +589,15 @@ void BuildColors(SectionBuilder &builder) {
 			st::settingsButton,
 			{ &st::menuIconPalette }
 		)->setClickedCallback([=] {
-			if (CheckNotEditing(controller)) {
-				Window::Theme::StartEditor(
-					&controller->window(),
-					Data::CloudTheme());
+			if (!CheckNotEditing(controller)) {
+				return;
+			} else if (!ColorsEdited() && !SaveColorsBefore()) {
+				ShowThemeError(controller);
+				return;
 			}
+			Window::Theme::StartEditor(
+				&controller->window(),
+				Data::CloudTheme());
 		});
 		AddButtonWithIcon(
 			container,
@@ -517,7 +620,7 @@ void BuildColors(SectionBuilder &builder) {
 			st::settingsButton,
 			{ &st::menuIconDownload }
 		)->setClickedCallback([=] {
-			SaveColorsToFile(controller, container.get());
+			SaveColorsToFile(controller);
 		});
 		Ui::AddSkip(container);
 		Ui::AddDivider(container);
