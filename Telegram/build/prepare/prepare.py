@@ -2003,6 +2003,7 @@ win_mac:
 tinyasrRevision = 'e034289132667fa8e87dd8d474a4dc59d447b2dc'
 tinylidRevision = 'dc720ee2289ff0cbf5959a888294be1b928ac072'
 stage('tinyasr', """
+version: 1
     git init tinyasr
     cd tinyasr
     git remote add origin https://github.com/dkaraush/tinyasr.git
@@ -2012,6 +2013,7 @@ stage('tinyasr', """
 """)
 
 stage('tinylid', """
+version: 1
     git init tinylid
     cd tinylid
     git remote add origin https://github.com/dkaraush/tinylid.git
@@ -2053,6 +2055,7 @@ stage('tmarkdown', """
 # of them is repinned and a warm cache would keep the previous binding. The
 # revisions ride in the version for that, and the counter in front of them
 # flushes a cache whose generated source the CI prune had already deleted.
+# serde 1.0.229 is yanked from crates.io, so the pinned version is replaced.
 # The wallet-engine patch rewrites those sources, so it is a dependency here.
 stage('tdesktop_rust', """
 version: 3.""" + tlottieRevision + '.' + walletEngineRevision + '.' + tinyasrRevision + '.' + tinylidRevision + '.' + tmathRevision + '.' + tmarkdownRevision + """
@@ -2074,6 +2077,7 @@ winarm:
     SET "RUST_TARGET=aarch64-pc-windows-msvc"
     SET "RUST_BUILD_STD="
 win:
+    %THIRDPARTY_DIR%\\msys64\\usr\\bin\\sed -i "s/=1.0.229/=1.0.230/" wallet-engine\\Cargo.toml
     cargo new --lib --vcs none tdesktop_rust
     cd tdesktop_rust
     echo pub use ::tlottie;> src\\lib.rs
