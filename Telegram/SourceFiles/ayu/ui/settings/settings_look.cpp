@@ -411,10 +411,10 @@ bool RestoreColors() {
 	}
 	const auto background = Background();
 
-	// Only a background chosen here or in the full editor is replaced.
+	// The full editor packs any wallpaper into the theme, colors chosen
+	// here are custom ones. Everything else was chosen separately, keep it.
 	const auto &now = background->paper();
-	const auto edited = (background->themeObject().pathAbsolute
-			== CachedThemePath(0))
+	const auto edited = Data::IsThemeWallPaper(now)
 		|| (Data::IsCustomWallPaper(now)
 			&& !now.isPattern()
 			&& (now.backgroundColors().size() == 1));
