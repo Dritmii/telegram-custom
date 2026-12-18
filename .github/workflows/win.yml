@@ -140,7 +140,7 @@ jobs:
 
       - name: AyuGram build.
         run: |
-          cd %TBUILD%\%REPO_NAME%\Telegram
+          cd /d %TBUILD%\%REPO_NAME%\Telegram || exit /b 1
 
           call configure.bat ^
           -G "Ninja Multi-Config" ^
@@ -149,7 +149,7 @@ jobs:
           -D CMAKE_CONFIGURATION_TYPES=Release ^
           -D CMAKE_MSVC_DEBUG_INFORMATION_FORMAT= ^
           -D DESKTOP_APP_DISABLE_AUTOUPDATE=ON ^
-          -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON
+          -D DESKTOP_APP_DISABLE_CRASH_REPORTS=ON || exit /b 1
 
           cmake --build ..\out --config Release --parallel -- -k 0
 
