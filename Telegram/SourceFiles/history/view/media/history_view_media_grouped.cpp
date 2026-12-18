@@ -1023,6 +1023,7 @@ bool GroupedMedia::needInfoDisplay() const {
 		&& (item->isSending()
 			|| item->awaitingVideoProcessing()
 			|| item->hasFailed()
+			|| item->showDeletedMark()
 			|| _parent->isUnderCursor()
 			|| (_parent->delegate()->elementContext() == Context::ChatPreview)
 			|| _parent->isLastAndSelfMessage());

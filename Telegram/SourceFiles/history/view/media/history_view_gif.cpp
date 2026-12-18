@@ -2736,6 +2736,7 @@ bool Gif::needInfoDisplay() const {
 	return item->isSending()
 		|| item->awaitingVideoProcessing()
 		|| _data->uploading()
+		|| item->showDeletedMark()
 		|| _parent->isUnderCursor()
 		|| (_parent->delegate()->elementContext() == Context::ChatPreview)
 		// Don't show the GIF badge if this message has text.

@@ -37,24 +37,22 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 namespace Storage {
 namespace {
 
-// max 1mb uploaded at the same time in each session
-constexpr auto kMaxUploadPerSession = 1024 * 1024;
+// max 2mb uploaded at the same time in each session
+constexpr auto kMaxUploadPerSession = 2 * 1024 * 1024;
 
 constexpr auto kDocumentMaxPartsCountDefault = 4000;
 
 // 32kb for tiny document ( < 1mb )
 constexpr auto kDocumentUploadPartSize0 = 32 * 1024;
 
-// 64kb for little document ( <= 32mb )
-constexpr auto kDocumentUploadPartSize1 = 64 * 1024;
+// 256kb for little document ( <= 32mb ), less round trips
+constexpr auto kDocumentUploadPartSize1 = 256 * 1024;
 
-// 128kb for small document ( <= 375mb )
-constexpr auto kDocumentUploadPartSize2 = 128 * 1024;
+// 512kb for everything else, less round trips
+constexpr auto kDocumentUploadPartSize2 = 512 * 1024;
 
-// 256kb for medium document ( <= 750mb )
-constexpr auto kDocumentUploadPartSize3 = 256 * 1024;
+constexpr auto kDocumentUploadPartSize3 = 512 * 1024;
 
-// 512kb for large document ( <= 1500mb )
 constexpr auto kDocumentUploadPartSize4 = 512 * 1024;
 
 // One part each 200ms, if not uploaded faster.

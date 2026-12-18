@@ -477,6 +477,7 @@ public:
 	void setPostAuthor(const QString &author);
 	void setDeleted();
 	[[nodiscard]] bool isDeleted() const;
+	[[nodiscard]] bool showDeletedMark() const; // Itself or its album part.
 	[[nodiscard]] bool isBurnt() const;
 	[[nodiscard]] bool wasDeletedAnimated() const;
 	void markDeletedAnimated();

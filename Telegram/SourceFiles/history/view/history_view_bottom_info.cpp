@@ -548,9 +548,9 @@ void BottomInfo::layoutDateText() {
 	const auto deletedText = !(_data.flags & Data::Flag::AyuDeleted)
 		? QString()
 		: _data.albumSize
-		? QString::fromUtf8("%1 %2 из %3 ").arg(settings.deletedMark()).arg(
-			_data.deletedInAlbum).arg(_data.albumSize)
-		: (settings.deletedMark() + ' ');
+		? (settings.deletedMark() + QString::fromUtf8(" %1 из %2 ").arg(
+			_data.deletedInAlbum).arg(_data.albumSize))
+		: QString(settings.deletedMark() + ' ');
 	const auto updated = (_data.flags & Data::Flag::Updated);
 	const auto editedPrimary = !updated
 		&& (_data.flags & Data::Flag::EditedPrimary)

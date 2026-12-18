@@ -4464,6 +4464,14 @@ bool HistoryItem::isDeleted() const {
 	return _deleted;
 }
 
+bool HistoryItem::showDeletedMark() const {
+	if (_deleted) {
+		return true;
+	}
+	const auto group = history()->owner().groups().find(this);
+	return group && ranges::any_of(group->items, &HistoryItem::isDeleted);
+}
+
 bool HistoryItem::isBurnt() const {
 	return media() && media()->ttlSeconds() && !hasUnreadMediaFlag();
 }

@@ -191,7 +191,7 @@ void BuildMarks(
 				controller->show(Box<EditMarkBox>(
 					tr::ayu_DeletedMarkText(),
 					settings->deletedMark(),
-					u"🧹"_q,
+					QString::fromUtf8("удалено"),
 					[=](const QString &value) {
 						AyuSettings::getInstance().setDeletedMark(value);
 					}));

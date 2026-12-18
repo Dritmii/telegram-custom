@@ -20,9 +20,9 @@ namespace Storage {
 namespace {
 
 constexpr auto kKillSessionTimeout = 15 * crl::time(1000);
-constexpr auto kStartWaitedInSession = 4 * kDownloadPartSize;
+constexpr auto kStartWaitedInSession = 8 * kDownloadPartSize;
 constexpr auto kMaxWaitedInSession = 16 * kDownloadPartSize;
-constexpr auto kStartSessionsCount = 1;
+constexpr auto kStartSessionsCount = 4;
 constexpr auto kMaxSessionsCount = 8;
 constexpr auto kMaxTaskDataParts = 2 * kMaxSessionsCount
 	* (kMaxWaitedInSession / kDownloadPartSize);
