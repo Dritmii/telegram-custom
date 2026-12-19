@@ -230,7 +230,7 @@ private:
 	const QString _date;
 	Ui::Text::String _chat;
 	Ui::Text::String _sender;
-	Ui::Text::String _text;
+	Ui::Text::String _text = { 1 }; // Otherwise countHeight() ignores wrapping.
 
 };
 
