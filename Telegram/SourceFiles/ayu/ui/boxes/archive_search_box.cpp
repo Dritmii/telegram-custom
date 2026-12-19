@@ -82,8 +82,11 @@ struct Entry {
 	const auto url = QUrl(result.url, QUrl::StrictMode);
 	// Private chat message ids are different for each account.
 	const auto user = object.value(u"user"_q).toInteger();
+	// Plain http only to an SSH tunnel on this computer.
+	const auto tunnel = (url.scheme() == u"http"_q)
+		&& (url.host() == u"127.0.0.1"_q);
 	if (!url.isValid()
-		|| (url.scheme() != u"https"_q)
+		|| (url.scheme() != u"https"_q && !tunnel)
 		|| url.host().isEmpty()
 		|| url.hasQuery()
 		|| url.hasFragment()
