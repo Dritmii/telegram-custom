@@ -462,7 +462,12 @@ void AppendHistoryHeldMessages(
 	} else if (aroundId.fullId.msg == 0) {
 		result.query = 0;
 	} else if (IsClientMsgId(aroundId.fullId.msg)) {
-		result.query = (ServerMaxMsgId - 1);
+		// A restored deleted message is among the messages of its real id.
+		const auto &restored = history->restoredDeleted().realIdByLocal;
+		const auto i = restored.find(aroundId.fullId.msg);
+		result.query = (i != end(restored))
+			? i->second
+			: MsgId(ServerMaxMsgId - 1);
 		if (!result.target.date) {
 			if (const auto item = history->owner().message(result.target.fullId)) {
 				result.target.date = item->date();
