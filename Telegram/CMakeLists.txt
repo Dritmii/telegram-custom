@@ -3390,6 +3390,7 @@ if (MSVC)
     target_link_libraries(Telegram
     PRIVATE
         delayimp
+        dnsapi # Qt6Network.lib, QDnsLookup.
     )
     target_link_options(Telegram
     PRIVATE
