@@ -88,7 +88,7 @@ struct Entry {
 		|| url.hasQuery()
 		|| url.hasFragment()
 		|| result.key.isEmpty()
-		|| (user && (user != getBareID(session->user())))) {
+		|| (user != getBareID(session->user()))) {
 		return std::nullopt;
 	}
 	return result;
@@ -523,6 +523,7 @@ void SearchBox(
 	const auto search = [=] {
 		cancel();
 		state->openTimer.cancel();
+		state->finished = true; // Clearing scrolls the list, don't load more.
 		list->clear();
 		box->scrollToY(0);
 		state->offset = 0;
@@ -541,6 +542,7 @@ void SearchBox(
 			return;
 		}
 		cancel();
+		state->openTimer.cancel();
 		state->query = now;
 		state->terms = Fold(now).split(' ', Qt::SkipEmptyParts);
 		state->finished = true; // Don't load more for the previous query.
