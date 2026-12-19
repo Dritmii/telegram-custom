@@ -853,25 +853,17 @@ void BuildColors(SectionBuilder &builder) {
 				ShowThemeError(controller);
 			}
 		});
-		Ui::AddSkip(container);
-		Ui::AddDivider(container);
+		Ui::AddSkip(container); // The next section starts with a divider.
 		return SectionBuilder::WidgetToAdd{};
 	});
 }
 
+// Standard themes and the scale are in the chat settings and the main settings.
 void BuildThemes(SectionBuilder &builder) {
 	builder.add([](const WidgetContext &ctx) {
 		const auto container = ctx.container.get();
-		SetupThemeOptions(ctx.controller, container, ctx.highlights);
 		SetupThemeSettings(ctx.controller, container, ctx.highlights);
 		SetupChatBackground(ctx.controller, container, ctx.highlights);
-		if (HasInterfaceScale()) {
-			Ui::AddDivider(container);
-			Ui::AddSkip(container);
-			SetupInterfaceScale(&ctx.controller->window(), container);
-			Ui::AddSkip(container);
-		}
-		SetupCloudThemes(ctx.controller, container, ctx.highlights);
 		return SectionBuilder::WidgetToAdd{};
 	});
 }
