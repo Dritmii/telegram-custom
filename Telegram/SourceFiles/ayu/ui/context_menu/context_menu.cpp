@@ -12,6 +12,7 @@
 #include "ayu/features/filters/filters_controller.h"
 #include "ayu/features/forward/ayu_forward.h"
 #include "ayu/features/forward/ayu_forward_rich.h"
+#include "ayu/ui/boxes/archive_search_box.h"
 #include "ayu/ui/context_menu/menu_item_subtext.h"
 #include "ayu/ui/message_history/history_section.h"
 #include "ayu/ui/settings/filters/edit_filter.h"
@@ -277,6 +278,12 @@ void AddAyuGramActions(
 		const Window::PeerMenuCallback &addCallback) {
 	if (!peerData) {
 		return;
+	}
+
+	if (AyuArchive::Available(&peerData->session())) {
+		addCallback(QString::fromUtf8("Поиск по архиву"), [=] {
+			AyuArchive::ShowSearch(sessionController, peerData);
+		}, &st::menuIconSearch);
 	}
 
 	const auto &settings = AyuSettings::getInstance();

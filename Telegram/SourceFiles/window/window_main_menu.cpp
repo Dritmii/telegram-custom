@@ -88,6 +88,7 @@ https://github.com/telegramdesktop/tdesktop/blob/master/LEGAL
 
 // AyuGram includes
 #include "ayu/ayu_settings.h"
+#include "ayu/ui/boxes/archive_search_box.h"
 #include "ayu/ui/settings/settings_main.h"
 #include "ayu/utils/telegram_helpers.h"
 #include "boxes/abstract_box.h"
@@ -895,6 +896,14 @@ void MainMenu::setupMenu() {
 			{ &st::menuIconRestore }
 		)->setClickedCallback([=] {
 			_controller->session().supportTemplates().reload();
+		});
+	}
+	if (AyuArchive::Available(&controller->session())) {
+		addAction(
+			rpl::single(QString::fromUtf8("Поиск по архиву")),
+			{ &st::menuIconSearch }
+		)->setClickedCallback([=] {
+			AyuArchive::ShowSearch(controller);
 		});
 	}
 	addAction(
