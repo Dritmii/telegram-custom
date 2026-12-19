@@ -282,6 +282,7 @@ void initialize() {
 
 	try {
 		storage.open_forever();
+		storage.busy_timeout(3000); // The archive writes here as well.
 	} catch (const std::exception &ex) {
 		LOG(("Failed to keep database open: %1").arg(ex.what()));
 	}

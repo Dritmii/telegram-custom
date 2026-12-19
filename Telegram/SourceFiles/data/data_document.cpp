@@ -1262,7 +1262,7 @@ void DocumentData::save(
 			} else if (l.accessEnable()) {
 				auto copied = false;
 				const auto &alreadyName = l.name();
-				if (alreadyName != toFile) {
+				if (QFileInfo(alreadyName) != QFileInfo(toFile)) {
 					QFile(toFile).remove();
 					if (QFile(alreadyName).copy(toFile)) {
 						Platform::File::PostprocessDownloaded(

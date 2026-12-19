@@ -99,7 +99,11 @@ void DocumentSaveClickHandler::Save(
 			}
 			return;
 		}
-		const auto filepath = data->filepath(true);
+		// AyuGram: don't suggest the name and the folder of the archive.
+		const auto existing = data->filepath(true);
+		const auto filepath = existing.contains(u"/tdata/saved_media/"_q)
+			? QString()
+			: existing;
 		const auto fileinfo = QFileInfo(filepath);
 		const auto filedir = filepath.isEmpty()
 			? QDir()

@@ -43,6 +43,7 @@ namespace {
 
 constexpr auto kRestoreDeletedLimit = 1000;
 constexpr auto kRestoreDeletedInterval = 30 * crl::time(1000);
+constexpr auto kRestoreDeletedTimeout = 600 * crl::time(1000);
 
 // Photos are kept as compressed bytes, the rest is shown as files from disk.
 constexpr auto kRestorePhotosBytesLimit = int64(64 * 1024 * 1024);
@@ -561,7 +562,11 @@ void RestoreDeletedMessage(
 		.replyTo = std::move(replyTo),
 		.date = TimeId(message.date),
 		.postAuthor = postAuthor,
-		.groupedId = grouped ? uint64(message.groupedId) : 0,
+		// Not the same album with the messages that are still alive, otherwise
+		// group actions would be applied to both. Server ids are positive.
+		.groupedId = (grouped && message.groupedId)
+			? (uint64(message.groupedId) ^ (uint64(1) << 63))
+			: uint64(0),
 	};
 	const auto date = std::max(TimeId(message.date), TimeId(1));
 	const auto item = media.photo.location.valid()
@@ -596,7 +601,9 @@ void restoreDeletedMessages(not_null<History*> history) {
 		&& (now - restored.requestedAt < kRestoreDeletedInterval)) {
 		return;
 	}
-	restored.requestedAt = now;
+	// In the future while we're reading, so that slow disks don't restart it.
+	const auto token = now + kRestoreDeletedTimeout;
+	restored.requestedAt = token;
 
 	const auto session = &history->session();
 	const auto weak = base::make_weak(session);
@@ -608,7 +615,7 @@ void restoreDeletedMessages(not_null<History*> history) {
 		const auto loaded = strong
 			? strong->data().historyLoaded(peerId)
 			: nullptr;
-		return (loaded && loaded->restoredDeleted().requestedAt == now)
+		return (loaded && loaded->restoredDeleted().requestedAt == token)
 			? loaded
 			: nullptr; // Something was removed while we were reading.
 	};
@@ -621,9 +628,6 @@ void restoreDeletedMessages(not_null<History*> history) {
 			0,
 			kRestoreDeletedLimit,
 			std::string()));
-		if (messages.empty()) {
-			return;
-		}
 		crl::on_main([=, messages = std::move(messages)]() mutable {
 			const auto history = resolve();
 			if (!history) {
@@ -635,6 +639,7 @@ void restoreDeletedMessages(not_null<History*> history) {
 				}),
 				end(messages));
 			if (messages.empty()) {
+				history->restoredDeleted().requestedAt = crl::now();
 				return;
 			}
 			crl::async([=, messages = std::move(messages)]() mutable {
@@ -654,6 +659,7 @@ void restoreDeletedMessages(not_null<History*> history) {
 					for (const auto &saved : ranges::views::reverse(list)) {
 						RestoreDeletedMessage(history, saved);
 					}
+					history->restoredDeleted().requestedAt = crl::now();
 				});
 			});
 		});
